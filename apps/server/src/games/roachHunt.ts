@@ -57,7 +57,7 @@ const blank = (role: 'roach' | 'sandal', x: number, z: number, facing: number): 
 /**
  * ROACH RUMBLE (GAME_RULES.md #26): a one-against-all team game. One player is the sandal (the purple team), everyone else a roach (the yellow team). Every roach has a LIFETIME: it runs down a second a second and at 0 the roach
  * starves and dies on the spot. Food is life. A roach eats while it sits still next to a piece (any movement stops it); a piece is a shared pool of 10 seconds of life, and every roach at it takes 2.5 seconds of life a second out of the
- * pool (life over the roach's limit, 25, is lost; 20 once it has stood in the spilled poison). There are never more pieces than living roaches + 1: a finished piece is replaced 2 seconds later (if there is room) at a random place, 40% of them next to a landmark (trash can, mop bucket, cooker).
+ * pool (life over the roach's limit, 25, is lost; 20 once it has stood in the spilled poison). There are never more pieces than living roaches + 2: a finished piece is replaced 2 seconds later (if there is room) at a random place, 40% of them next to a landmark (trash can, mop bucket, cooker).
  * The food and the junk on the floor are solid to roaches; the sandal hovers over everything. The sandal squashes with a smack that lands a split second after the tap, but then it is out of the player's hands for a while (longer if it
  * squashed a roach and is stuck in the guts). A smack only works over floor a roach could stand on (not over junk or the walls). The kitchen (islands, brooms, shoes, trash can, mop bucket) is laid out differently every game, and a bottle of poison stands next to one landmark: if the sandal smacks it, the landmark is doused: no food comes there, food caught in it goes off and is gone after 4 s, and a roach standing in it loses an extra 0.5 s of life a second. The round is 45 seconds + 7 per roach. If a roach is alive when time runs out the roaches win; if every roach is dead (squashed or starved) the sandal wins. No draws.
  */
@@ -177,7 +177,7 @@ export function createRoachHunt(options: Partial<RoachConfig> = {}): GameEngine<
         for (const f of finished) { state.foods.splice(state.foods.indexOf(f), 1); state.respawns.push(now + FOOD_RESPAWN_MS); }
         // The hungry die where they stand.
         for (const p of roaches) if (p.life <= 0) die(p, 'starved', now);
-        // A finished piece is replaced after a while, if there is room for it (never more than the living roaches + 1; nothing is taken away if there is more).
+        // A finished piece is replaced after a while, if there is room for it (never more than the living roaches + 2; nothing is taken away if there is more).
         const due = state.respawns.filter((t) => t <= now);
         if (due.length) {
           state.respawns = state.respawns.filter((t) => t > now);

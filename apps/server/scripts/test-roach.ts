@@ -26,9 +26,9 @@ const atOpen = (s: S) => { raw(s).players.s.x = 20; raw(s).players.s.z = 0; }; /
 
 let s = fresh();
 check('the purple player is the sandal, everyone else is a roach', view(s).sandalId === 's' && view(s).players.a.role === 'roach' && view(s).players.s.role === 'sandal' && view(s).total === 3 && view(s).alive === 3);
-check('there is one more piece of food than there are roaches, in different places', view(s).foods.length === 4 && new Set(view(s).foods.map((f) => `${f.x},${f.z}`)).size === 4 && foodCap(3) === 4);
+check('there are two more pieces of food than there are roaches, in different places', view(s).foods.length === 5 && new Set(view(s).foods.map((f) => `${f.x},${f.z}`)).size === 5 && foodCap(3) === 5);
 check('the food comes in all four kinds (bananas, potatoes, pizza, gravy)', new Set(view(s).foods.map((f) => f.kind)).size === 4);
-check('with two players there is one roach and two pieces of food', (() => { const t = eng.init(['x', 'y'], T0); return (eng.view(t) as RoachHuntView).foods.length === 2; })());
+check('with two players there is one roach and three pieces of food', (() => { const t = eng.init(['x', 'y'], T0); return (eng.view(t) as RoachHuntView).foods.length === 3; })());
 check('the roaches start in different, open places and the sandal in the middle', new Set(['a', 'b', 'c'].map((id) => `${view(s).players[id].x},${view(s).players[id].z}`)).size === 3 && view(s).players.s.x === 0 && roachStart(0, 3)[0] > 10);
 check('a fixed round length can be given (for tests)', view(s).endsAt - T0 === 90_000);
 {
@@ -36,7 +36,7 @@ check('a fixed round length can be given (for tests)', view(s).endsAt - T0 === 9
   const len = (n: number) => { const ids = ['s', ...Array.from({ length: n }, (_, i) => `r${i}`)]; const v = real.view(real.init(ids, T0, { teams: Object.fromEntries(ids.map((id) => [id, id === 's' ? 'purple' : 'yellow'])) as never })) as RoachHuntView; return (v.endsAt - T0) / 1000; };
   check('the round is 45 seconds + 7 for every roach: 52 for 1, 66 for 3, 94 for 7', len(1) === 52 && len(3) === 66 && len(7) === 94 && roachRoundSeconds(3) === 66);
 }
-check('every roach starts with a FULL lifetime (25 seconds, the maximum), the sandal has none', (() => { const g = eng.view(eng.init(['s', 'a', 'b'], T0, { teams: { s: 'purple', a: 'yellow', b: 'yellow' } })) as RoachHuntView; return g.players.a.life === 25 && g.players.b.life === 25 && g.players.a.lifeMax === 25 && g.players.s.life === 0 && g.players.s.lifeMax === 0 && ROACH_LIFE_START === ROACH_LIFE_MAX && ROACH_LIFE_MAX === 25 && ROACH_LIFE_POISONED_MAX === 20; })());
+check('every roach starts with a FULL lifetime (30 seconds, the maximum), the sandal has none', (() => { const g = eng.view(eng.init(['s', 'a', 'b'], T0, { teams: { s: 'purple', a: 'yellow', b: 'yellow' } })) as RoachHuntView; return g.players.a.life === 30 && g.players.b.life === 30 && g.players.a.lifeMax === 30 && g.players.s.life === 0 && g.players.s.lifeMax === 0 && ROACH_LIFE_START === ROACH_LIFE_MAX && ROACH_LIFE_MAX === 30 && ROACH_LIFE_POISONED_MAX === 20; })());
 
 // the floor plan
 {
@@ -151,7 +151,7 @@ t = run(s, t, 1900);
 check('the view says which roach is eating (and the others are not)', view(s).players.a.eating === true && view(s).players.b.eating === false && view(s).players.s.eating === false);
 check('one eater takes 2.5 seconds of life a second out of the pool: after 2 seconds the pool is half gone', Math.abs(view(s).foods[0].left - 0.5) < 0.03 && Math.abs(view(s).players.a.life - (START15 - 2 + 5)) < 0.1);
 t = run(s, t, 2100);
-check('one eater empties a piece in 4 seconds and has gained its 10 seconds (15 - 4 + 10 = 21); the piece is gone', view(s).foods.length === 3 && Math.abs(view(s).players.a.life - 21) < 0.15);
+check('one eater empties a piece in 4 seconds and has gained its 10 seconds (15 - 4 + 10 = 21); the piece is gone', view(s).foods.length === 4 && Math.abs(view(s).players.a.life - 21) < 0.15);
 {
   // two at one piece: twice as fast, and the pool is split
   const m = fresh();
@@ -160,7 +160,7 @@ check('one eater empties a piece in 4 seconds and has gained its 10 seconds (15 
   const u = run(m, T0 + 10, 1000);
   check('two eaters empty the pool twice as fast (half gone after 1 second)', Math.abs(view(m).foods[0].left - 0.5) < 0.04);
   run(m, u, 1200);
-  check('...and split it: each gains 5 seconds (15 - 2 + 5 = 18)', view(m).foods.length === 3 && Math.abs(view(m).players.a.life - 18) < 0.2 && Math.abs(view(m).players.b.life - 18) < 0.2);
+  check('...and split it: each gains 5 seconds (15 - 2 + 5 = 18)', view(m).foods.length === 4 && Math.abs(view(m).players.a.life - 18) < 0.2 && Math.abs(view(m).players.b.life - 18) < 0.2);
   // three at once: the last bit is split evenly, nobody is shortchanged or overpaid
   const n = fresh();
   const h = raw(n).foods[0]; h.x = 5; h.z = 13; // (open floor, so nobody is pushed off)
@@ -168,7 +168,7 @@ check('one eater empties a piece in 4 seconds and has gained its 10 seconds (15 
   for (const id of ['a', 'b', 'c']) raw(n).players[id].facing = Math.atan2(h.x - raw(n).players[id].x, h.z - raw(n).players[id].z); // (all three face the piece)
   run(n, T0 + 10, 2000);
   const gained = ['a', 'b', 'c'].map((id) => view(n).players[id].life + 2); // (they all ate for ~1.4 s and lost 2 s)
-  check('three eaters share the pool evenly and the total taken is exactly the pool (10 seconds)', view(n).foods.length === 3 && Math.abs(gained.reduce((x, y) => x + y, 0) - (3 * START15 + FOOD_POOL)) < 0.35 && Math.max(...gained) - Math.min(...gained) < 0.1);
+  check('three eaters share the pool evenly and the total taken is exactly the pool (10 seconds)', view(n).foods.length === 4 && Math.abs(gained.reduce((x, y) => x + y, 0) - (3 * START15 + FOOD_POOL)) < 0.35 && Math.max(...gained) - Math.min(...gained) < 0.1);
 }
 {
   // a full roach cannot hold more than 30; the extra is lost, but it still drains the pool
@@ -238,7 +238,7 @@ check('the sandal cannot eat', view(s).foods[0].left === 1 && view(s).players.s.
   eng.reduce(m, 'a', { type: 'steer', x: 1, z: 0 }, T0 + 2000);
   run(m, T0 + 1500, 500);
   check('a starved roach does not move or come back', view(m).players.a.x === 10 && !view(m).players.a.alive);
-  check('...and its body is not solid and not food (the list of food is unchanged)', view(m).foods.length === 4);
+  check('...and its body is not solid and not food (the list of food is unchanged)', view(m).foods.length === 5);
 }
 {
   // everyone starves: the round ends at once and the sandal wins
@@ -259,33 +259,33 @@ check('the sandal cannot eat', view(s).foods[0].left === 1 && view(s).players.s.
   const g = raw(m).foods[0];
   adjacent(raw(m).players.a, g);
   let u = T0 + 10;
-  while (view(m).foods.length === 4 && u < T0 + 8000) u = run(m, u, 25);
+  while (view(m).foods.length === 5 && u < T0 + 8000) u = run(m, u, 25);
   const gone = u;
-  check('the piece is gone after about 4 seconds of one roach eating it', gone > T0 + 3900 && gone < T0 + 4200 && view(m).foods.length === 3);
+  check('the piece is gone after about 4 seconds of one roach eating it', gone > T0 + 3900 && gone < T0 + 4200 && view(m).foods.length === 4);
   raw(m).players.a.x = 0; raw(m).players.a.z = 14; // away from the new food
   u = run(m, u, FOOD_RESPAWN_MS - 600);
-  check('there is no replacement yet 1.4 seconds later...', view(m).foods.length === 3);
+  check('there is no replacement yet 1.4 seconds later...', view(m).foods.length === 4);
   u = run(m, u, 1200);
-  check('...and a new piece appears 2 seconds after the old one was finished (back to roaches + 1 = 4)', view(m).foods.length === 4 && new Set(view(m).foods.map((f) => f.id)).size === 4);
+  check('...and a new piece appears 2 seconds after the old one was finished (back to roaches + 2 = 5)', view(m).foods.length === 5 && new Set(view(m).foods.map((f) => f.id)).size === 5);
   check('the new piece is full and in the open (not inside any junk)', view(m).foods.every((f) => f.left === 1) && view(m).foods.every((f) => Math.abs(f.x) <= 35.6 && Math.abs(f.z) <= 35.6));
 }
 {
   // the cap goes down with the roaches, nothing already there is taken away, and nothing new comes until it is below the cap
   const m = fresh(); farFoods(m);
-  raw(m).players.b.alive = false; raw(m).players.c.alive = false; // one roach alive: the cap is 2, there are 4 pieces
+  raw(m).players.b.alive = false; raw(m).players.c.alive = false; // one roach alive: the cap is 3, there are 5 pieces
   let u = run(m, T0 + 10, 6000);
-  check('with fewer roaches the extra food is not taken away (4 pieces, cap 2)', view(m).foods.length === 4 && foodCap(1) === 2);
+  check('with fewer roaches the extra food is not taken away (5 pieces, cap 3)', view(m).foods.length === 5 && foodCap(1) === 3);
   const [f1, f2, f3] = [raw(m).foods[0], raw(m).foods[1], raw(m).foods[2]];
   raw(m).players.a.life = 20; raw(m).players.a.x = 0; raw(m).players.a.z = 14;
   f1.x = 0; f1.z = 14 - (FOOD_RADIUS + ROACH_RADIUS + 0.2); void f2; void f3;
-  while (view(m).foods.length === 4 && u < T0 + 30_000) { raw(m).players.a.life = 25; u = run(m, u, 25); }
+  while (view(m).foods.length === 5 && u < T0 + 30_000) { raw(m).players.a.life = 25; u = run(m, u, 25); }
   u = run(m, u, 6000);
-  check('eat one (3 left, cap 2): no new food comes', view(m).foods.length === 3);
+  check('eat one (4 left, cap 3): no new food comes', view(m).foods.length === 4);
   const g2 = raw(m).foods[0]; raw(m).players.a.x = g2.x + FOOD_RADIUS + ROACH_RADIUS + 0.2; raw(m).players.a.z = g2.z; raw(m).players.a.life = 25;
   const before = view(m).foods.length;
   while (view(m).foods.length === before && u < T0 + 60_000) { raw(m).players.a.life = 25; u = run(m, u, 25); }
   u = run(m, u, 6000);
-  check('eat another (2 left, cap 2): still none; the food count settles at the cap and stays there', view(m).foods.length === 2);
+  check('eat another (3 left, cap 3): still none; the food count settles at the cap and stays there', view(m).foods.length === 3);
 }
 
 // where new food goes: a share next to the landmarks
@@ -492,26 +492,26 @@ const flood = (lay: Layout) => {
   (respawn as unknown as { poisonAt: number }).poisonAt = T0 + 5;
   raw(respawn).players.a.x = 0; raw(respawn).players.a.z = 14;
   let u = T0 + 10; const gone = raw(respawn).foods[0]; adjacentTo(raw(respawn).players.a, gone);
-  while (view(respawn).foods.length === 4 && u < T0 + 8000) u = run(respawn, u, 25);
+  while (view(respawn).foods.length === 5 && u < T0 + 8000) u = run(respawn, u, 25);
   run(respawn, u, 5000);
-  check('a replacement piece after the spill (a new id) is not in the poisoned patch', view(respawn).foods.length === 4 && view(respawn).foods.filter((f) => f.id >= 4).length === 1 && view(respawn).foods.filter((f) => f.id >= 4).every((f) => Math.hypot(f.x - lm.x, f.z - lm.z) >= POISON_RADIUS));
+  check('a replacement piece after the spill (a new id) is not in the poisoned patch', view(respawn).foods.length === 5 && view(respawn).foods.filter((f) => f.id >= 5).length === 1 && view(respawn).foods.filter((f) => f.id >= 5).every((f) => Math.hypot(f.x - lm.x, f.z - lm.z) >= POISON_RADIUS));
   // standing in the spilled poison lowers a roach's limit for good
   {
     const m = fresh(); farFoods(m);
     raw(m).players.a.life = 24; raw(m).players.a.x = spot.x; raw(m).players.a.z = spot.z; raw(m).players.b.x = 0; raw(m).players.b.z = 14; raw(m).players.c.x = 0; raw(m).players.c.z = 16;
     run(m, T0 + 10, 200);
-    check('a roach has a limit of 25 until the poison is spilled (and a roach standing where the poison will go is not hurt before)', view(m).players.a.lifeMax === 25 && view(m).players.b.lifeMax === 25);
+    check('a roach has a limit of 30 until the poison is spilled (and a roach standing where the poison will go is not hurt before)', view(m).players.a.lifeMax === 30 && view(m).players.b.lifeMax === 30);
     (m as unknown as { poisonAt: number }).poisonAt = T0 + 300;
     const u = run(m, T0 + 300, 200);
     const a = view(m).players.a;
-    check('the moment it is in the spilled poison its limit drops to 20 and any life over that is lost at once', a.lifeMax === ROACH_LIFE_POISONED_MAX && a.life <= 20 && a.life > 18 && view(m).players.b.lifeMax === 25 && view(m).players.s.lifeMax === 0);
+    check('the moment it is in the spilled poison its limit drops to 20 and any life over that is lost at once', a.lifeMax === ROACH_LIFE_POISONED_MAX && a.life <= 20 && a.life > 18 && view(m).players.b.lifeMax === 30 && view(m).players.s.lifeMax === 0);
     raw(m).players.a.x = 0; raw(m).players.a.z = 18; // walks out of the poison
     const v = run(m, u, 300);
     check('...and walking out does not give it back: the limit stays 20', view(m).players.a.lifeMax === 20);
     // it cannot eat above 20
     const f = raw(m).foods[1]; f.x = 5; f.z = 13; raw(m).players.a.x = 5 + FOOD_RADIUS + ROACH_RADIUS + 0.2; raw(m).players.a.z = 13; raw(m).players.a.life = 19;
     run(m, v, 1500);
-    check('...and eating never takes it above 20 (a roach with the full limit can go to 25)', view(m).players.a.life <= 20.0001 && view(m).players.a.life > 18);
+    check('...and eating never takes it above 20 (a roach with the full limit can go to 30)', view(m).players.a.life <= 20.0001 && view(m).players.a.life > 18);
   }
   // food caught in the poison goes off
   {
@@ -523,7 +523,7 @@ const flood = (lay: Layout) => {
     foods[3].x = 38; foods[3].z = -38;
     check('nothing is poisoned before the bottle is smashed', view(m).foods.every((f) => f.poisonedAt === null));
     let u = run(m, T0 + 10, 500);
-    check('(food in the patch is fine until the poison is spilled)', view(m).foods.length === 4 && view(m).foods.every((f) => f.poisonedAt === null));
+    check('(food in the patch is fine until the poison is spilled)', view(m).foods.length === 5 && view(m).foods.every((f) => f.poisonedAt === null));
     (m as unknown as { poisonAt: number }).poisonAt = u;
     u = run(m, u, 100);
     const inside = view(m).foods.filter((f) => f.id <= 1), outside = view(m).foods.filter((f) => f.id >= 2);
@@ -531,10 +531,10 @@ const flood = (lay: Layout) => {
     u = run(m, u, FOOD_ROT_MS - 600);
     check('poisoned food is still there just before 4 seconds', view(m).foods.filter((f) => f.id <= 1).length === 2);
     u = run(m, u, 800);
-    check('...and gone 4 seconds after the poison reached it (it has gone off); the food outside is untouched', FOOD_ROT_MS === 4000 && view(m).foods.filter((f) => f.id <= 1).length === 0 && view(m).foods.length === 2);
+    check('...and gone 4 seconds after the poison reached it (it has gone off); the food outside is untouched', FOOD_ROT_MS === 4000 && view(m).foods.filter((f) => f.id <= 1).length === 0 && view(m).foods.length === 3);
     u = run(m, u, FOOD_RESPAWN_MS + 600);
-    const fresher = view(m).foods.filter((f) => f.id >= 4);
-    check('two seconds later replacements come (the count goes back to roaches + 1), and not in the poisoned patch', FOOD_RESPAWN_MS === 2000 && view(m).foods.length === 4 && fresher.length === 2 && fresher.every((f) => Math.hypot(f.x - lm.x, f.z - lm.z) >= POISON_RADIUS && f.poisonedAt === null));
+    const fresher = view(m).foods.filter((f) => f.id >= 5);
+    check('two seconds later replacements come (the count goes back to roaches + 2), and not in the poisoned patch', FOOD_RESPAWN_MS === 2000 && view(m).foods.length === 5 && fresher.length === 2 && fresher.every((f) => Math.hypot(f.x - lm.x, f.z - lm.z) >= POISON_RADIUS && f.poisonedAt === null));
   }
 }
 

@@ -460,3 +460,8 @@ button.chip { cursor: pointer; }
 .frog-zone-hint { padding: 0.4rem 0.9rem; border-radius: 1rem; color: #fff; font-weight: bold; letter-spacing: 0.05em; font-size: 0.9rem; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); pointer-events: none; transition: opacity 0.1s; }
 .frog-zone.left .frog-zone-hint { background: rgba(74, 123, 216, 0.75); } .frog-zone.right .frog-zone-hint { background: rgba(58, 166, 85, 0.75); }
 .frog-zone.cooling .frog-zone-hint { opacity: 0.55; }
+
+/* Penguin Lasso: the arrow at the edge of the screen that points to your igloo while it is off screen. */
+.igloo-pointer { position: absolute; left: 0; top: 0; z-index: 3; display: none; flex-direction: column; align-items: center; gap: 2px; pointer-events: none; }
+.igloo-pointer-arrow { display: block; width: 34px; height: 34px; background: var(--c, #fff); clip-path: polygon(100% 50%, 15% 8%, 38% 50%, 15% 92%); filter: drop-shadow(0 0 2px #fff) drop-shadow(0 1px 3px rgba(0, 0, 0, 0.5)); }
+.igloo-pointer-dist { font: 700 0.75rem system-ui, sans-serif; color: #17324d; background: rgba(255, 255, 255, 0.85); border-radius: 999px; padding: 0 0.4rem; }

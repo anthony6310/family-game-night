@@ -18,6 +18,10 @@ export interface PenguinLassoConfig {
   maxSpeed: number;
   accelRate: number;
   frictionRate: number;
+  /** How fast a skater's direction of travel swings round to where they steer, in radians a second (the glide itself is not touched: speed is kept through a turn). */
+  turnRate: number;
+  /** The small price of turning: the share of speed lost for every radian turned (a U-turn, 3.14 rad, costs about 3.14 times this). */
+  turnScrub: number;
 
   // ----- the trail -----
   /** The most trail a skater can have out at once. The oldest part fades away as new trail is laid, which is what limits loops. */
@@ -96,12 +100,14 @@ export const DEFAULT_PENGUIN_CONFIG: PenguinLassoConfig = {
   arenaRadius: 45,
   basePlayers: 2,
   skaterRadius: 1,
-  maxSpeed: 12, // (was 10: skaters are 20% faster)
-  accelRate: 2.6, // ...and pick up speed 20% quicker to match
+  maxSpeed: 9.6, // (12 before, 20% less)
+  accelRate: 2.6,
   frictionRate: 0.5,
-  trailMax: 45, // (was 55)
+  turnRate: 5, // (a U-turn in about 0.6 s)
+  turnScrub: 0.04, // (a U-turn loses about 12% of the speed)
+  trailMax: 58.5, // (45 before: 30% longer)
   trailSpacing: 0.5,
-  trailMaxAgeSeconds: 9, // (was 12)
+  trailMaxAgeSeconds: 11.7, // (9 before: 30% longer)
   minLoopLength: 9,
   closeDistance: 0.9,
   penguins: 8,
@@ -329,8 +335,20 @@ export function createPenguinLasso(options: Partial<PenguinLassoConfig> = {}): G
         const k = Math.min(1, (steering ? cfg.accelRate : cfg.frictionRate) * dt);
         const bears = s.bag.filter((k) => k === 'bear').length;
         const top = cfg.maxSpeed * cfg.bearSpeedFactors[Math.min(bears, cfg.bearSpeedFactors.length - 1)]; // each polar bear in the bag slows you more
-        s.vx += ((steering ? s.steerX * top : 0) - s.vx) * k;
-        s.vz += ((steering ? s.steerZ * top : 0) - s.vz) * k;
+        const speed0 = Math.hypot(s.vx, s.vz);
+        if (steering && speed0 > 0.5) {
+          // Steering while moving: the direction of travel swings round at turnRate and the speed is kept (less a small scrub per radian turned), then speeds up or slows to the pace the stick asks for.
+          // (Blending the velocity vector straight toward the stick made it shrink through zero in a turn, which is what made turning feel so much slower than going straight.)
+          const cur = Math.atan2(s.vz, s.vx), want = Math.atan2(s.steerZ, s.steerX);
+          let diff = want - cur; while (diff > Math.PI) diff -= 2 * Math.PI; while (diff < -Math.PI) diff += 2 * Math.PI;
+          const step = Math.max(-cfg.turnRate * dt, Math.min(cfg.turnRate * dt, diff));
+          const asked = top * Math.min(1, Math.hypot(s.steerX, s.steerZ));
+          const pace = speed0 * (1 - cfg.turnScrub * Math.abs(step)) + (asked - speed0) * k;
+          s.vx = Math.cos(cur + step) * pace; s.vz = Math.sin(cur + step) * pace;
+        } else {
+          s.vx += ((steering ? s.steerX * top : 0) - s.vx) * k;
+          s.vz += ((steering ? s.steerZ * top : 0) - s.vz) * k;
+        }
         s.x += s.vx * dt;
         s.z += s.vz * dt;
         // Wall: keep the skater on the ice and stop them sliding into it.

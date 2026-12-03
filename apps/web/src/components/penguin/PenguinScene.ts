@@ -98,6 +98,7 @@ export class PenguinScene {
   private penguins = new Map<number, PenguinVisual>();
   private flashes: { mesh: Mesh; material: MeshBasicMaterial; age: number }[] = [];
   private seenLoops = new Set<number>();
+  private iglooPointer = document.createElement('div'); // the arrow at the screen's edge that points home (only shown while the followed player's igloo is off screen)
   private iglooBuilt = false; // the igloos are built from the first view (they never move)
   private iglooBodies = new Map<string, Group>(); // each player's igloo (it grows as they cash in points)
   // The igloo, from the sketch: a wide, flat-topped dome like a loaf, with a low rounded tunnel entrance out of the front. All in units
@@ -179,6 +180,8 @@ export class PenguinScene {
     this.renderer = new WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     container.appendChild(this.renderer.domElement);
+    this.iglooPointer.className = 'igloo-pointer'; this.iglooPointer.innerHTML = '<span class="igloo-pointer-arrow"></span><span class="igloo-pointer-dist"></span>'; this.iglooPointer.style.display = 'none';
+    container.appendChild(this.iglooPointer);
     this.disposables.push(
       this.iglooDome, this.iglooTunnel, this.iglooDoor, this.iglooRing, this.bagGeometry, this.iglooFlagGeometry,
       this.renderer, this.flecks, this.headKit, this.coatGeometry, this.liningGeometry, this.faceGeometry, this.puffGeometry, this.eyeGeometry, this.bootGeometry, this.glowTexture, this.furRing, this.faceDisc, this.bladeBox,
@@ -222,6 +225,7 @@ export class PenguinScene {
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
     this.resizeObserver.disconnect();
+    this.iglooPointer.remove();
     for (const v of this.skaters.values()) { v.trailGeometry.dispose(); v.trail.material instanceof MeshBasicMaterial && v.trail.material.dispose(); }
     for (const f of this.flashes) { f.mesh.geometry.dispose(); f.material.dispose(); }
     this.disposables.forEach((d) => d.dispose());
@@ -568,8 +572,39 @@ export class PenguinScene {
     const followed = this.view.targetId && poses ? poses[this.view.targetId] : undefined;
     this.rig.update(dt, followed && { x: followed.x, y: 0, z: followed.z, size: 1 }, this.zoom, this.introFactor());
     this.flecks.update(dt);
+    this.updateIglooPointer(followed);
     this.renderer.render(this.scene, this.camera);
   };
+
+  /**
+   * Home is always findable: while the followed player's igloo is OFF screen, an arrow sits at the edge of the screen pointing the way to it (with the distance in metres);
+   * once any of the igloo is in view it disappears. The igloo's place is projected through the camera, so it works from any angle the camera takes.
+   */
+  private updateIglooPointer(followed: { x: number; z: number } | undefined) {
+    const el = this.iglooPointer, id = this.view.targetId, igloo = id && this.latest ? this.latest.igloos[id] : undefined;
+    const w = this.container.clientWidth || 1, h = this.container.clientHeight || 1;
+    if (!igloo || !followed || !this.latest) { el.style.display = 'none'; return; }
+    this.camera.updateMatrixWorld();
+    const reach = this.latest.iglooRadius * (igloo.scale ?? 1); // (a point on the igloo's near side counts: it is "off screen" only when all of it is)
+    const test = new Vector3();
+    let anyOn = false, ndc = new Vector3();
+    for (const [dx, dz] of [[0, 0], [reach, 0], [-reach, 0], [0, reach], [0, -reach]]) {
+      test.set(igloo.x + dx, 1, igloo.z + dz).project(this.camera);
+      if (dx === 0 && dz === 0) ndc.copy(test);
+      if (test.z < 1 && Math.abs(test.x) <= 1 && Math.abs(test.y) <= 1) anyOn = true;
+    }
+    if (anyOn) { el.style.display = 'none'; return; }
+    let dx = ndc.x * (w / 2), dy = -ndc.y * (h / 2); // (screen pixels from the middle, y down)
+    if (ndc.z > 1) { dx = -dx; dy = -dy; } // (behind the camera: the projection is mirrored)
+    if (Math.hypot(dx, dy) < 1e-3) dy = -1;
+    const pad = 44, k = Math.min((w / 2 - pad) / Math.max(1e-3, Math.abs(dx)), (h / 2 - pad) / Math.max(1e-3, Math.abs(dy)));
+    el.style.display = 'flex';
+    el.style.transform = `translate(${w / 2 + dx * k}px, ${h / 2 + dy * k}px) translate(-50%, -50%)`;
+    const arrow = el.firstElementChild as HTMLElement;
+    arrow.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+    arrow.style.setProperty('--c', this.styles[id!]?.color ?? '#ffffff');
+    (el.lastElementChild as HTMLElement).textContent = `${Math.round(Math.hypot(igloo.x - followed.x, igloo.z - followed.z))}m`;
+  }
 
   private addSkater(id: string): SkaterVisual {
     const v = this.makeSkater(id);

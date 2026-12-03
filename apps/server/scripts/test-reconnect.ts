@@ -59,13 +59,29 @@ check('and the old grace timer does not remove them later', host.state!.players.
 // 2. a second tab (or the refreshed page arriving first) takes over; the old connection is closed and does not count as leaving
 const second = await connect('Guest', guest.token);
 await sleep(100);
-check('a second connection for the same guest closes the old one with a notice', back.replaced === true);
+check('a second tab that only connects (to look at the room list) does NOT close the first', back.replaced === false);
+const listed = await ask<unknown>(second.socket, (ack) => second.socket.emit('rooms:list', ack as never));
+check('...and it can still look at the room list', (listed as { ok: boolean }).ok === true);
+await sleep(100);
+check('...still nothing closed', back.replaced === false);
 const taken = await ask<JoinResult>(second.socket, (ack) => second.socket.emit('room:rejoin', ack));
+check('a second connection that claims the seat (rejoin) closes the old one with a notice', back.replaced === true);
 await sleep(GRACE_MS + 300);
 check('the takeover does not remove the guest from the room', taken.ok && host.state!.players.some((p) => p.id === guestId) && host.state!.offlineIds.length === 0);
 
-// 3. they do not come back: after the grace period they leave
+// 2b. a NEW tab (nothing open in it yet) while the old one is gone: asking to join the room they already hold a seat in is a rejoin, not an error
 second.socket.disconnect();
+await sleep(150);
+const third = await connect('Guest', guest.token);
+const joinOwn = await ask<JoinResult>(third.socket, (ack) => third.socket.emit('room:join', code.toLowerCase(), ack));
+check('joining the room you already hold a seat in (even while it is held for you) gives the seat back', joinOwn.ok && joinOwn.data.playerId === guestId && joinOwn.data.room.code === code);
+await sleep(150);
+check('...and they are no longer shown as reconnecting', host.state!.offlineIds.length === 0);
+await sleep(GRACE_MS + 300);
+check('...and the old grace timer does not remove them later', host.state!.players.some((p) => p.id === guestId));
+
+// 3. they do not come back: after the grace period they leave
+third.socket.disconnect();
 await sleep(150);
 check('a dropped guest is held (reconnecting) during the grace period', host.state!.offlineIds.includes(guestId));
 await sleep(GRACE_MS + 300);

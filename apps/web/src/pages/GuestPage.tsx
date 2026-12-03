@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { DISPLAY_NAME_MAX } from '@fgn/shared';
 import { useAuth } from '../auth/AuthContext';
 
-/** Guests only pick a name. It stays in this tab (sessionStorage); nothing is saved to the database. */
+/** Guests only pick a name. It stays in this browser (localStorage, shared by all its tabs); nothing is saved to the database. */
 export function GuestPage() {
   const navigate = useNavigate();
   const { setGuestName } = useAuth();

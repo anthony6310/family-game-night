@@ -193,16 +193,20 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
       removeFromRoom(player.id);
     };
 
-    // A new connection for a player takes over from any old one (a second tab, or the refreshed page arriving before the old connection has timed out): the old one is closed, and it
-    // never counts as the player leaving. (A pending grace-period timer is only cancelled once they have actually asked for their seat back: `room:rejoin`.)
-    const old = connections.get(player.id);
-    if (old && old.id !== socket.id) { old.data.replaced = true; old.emit('session:replaced'); old.disconnect(true); }
-    connections.set(player.id, socket);
+    // A connection only takes over from the player's old one when it CLAIMS THE SEAT (creates, joins or rejoins a room: see `enter`), not merely by connecting. A second tab that just looks at the room
+    // list leaves the first tab alone. The old connection is closed, and it never counts as the player leaving. (A pending grace-period timer is only cancelled once they have actually asked for
+    // their seat back: `room:rejoin`.)
+    const claimSeat = () => {
+      const old = connections.get(player.id);
+      if (old && old.id !== socket.id) { old.data.replaced = true; old.emit('session:replaced'); old.disconnect(true); }
+      connections.set(player.id, socket);
+    };
     if (player.isGuest) socket.emit('guest:token', signGuestId(player.id)); // (the browser keeps it, so a refresh is recognised as the same guest)
 
     // Joins this socket to the Socket.io room and replies with who "I" am.
     const enter = (result: Result, ack: (res: Ack<{ playerId: string; room: RoomState }>) => void) => {
       if (!result.ok) return ack(result);
+      claimSeat();
       socket.data.roomCode = result.room.code;
       socket.join(result.room.code); // Socket.io "room" = a named group we can broadcast to
       ack({ ok: true, data: { playerId: player.id, room: personalize(result.room, player.id) } });
@@ -218,11 +222,14 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
     const address = socket.handshake.address; // (behind a proxy this is the proxy's address: see the note in the deployment docs)
 
     // After a refresh or a dropped connection: put this player back in the room they were in (their seat was held), or say they have none.
-    socket.on('room:rejoin', (ack) => {
-      if (typeof ack !== 'function') return;
+    const takeSeatBack = (ack: (res: Ack<{ playerId: string; room: RoomState }>) => void) => {
       const result = rooms.rejoin(player.id);
       if (result.ok) { const pending = graceTimers.get(player.id); if (pending) { clearTimeout(pending); graceTimers.delete(player.id); } } // (they are back: the seat is theirs)
       enter(result, ack);
+    };
+    socket.on('room:rejoin', (ack) => {
+      if (typeof ack !== 'function') return;
+      takeSeatBack(ack);
     });
     // Make a room: `room:create(ack)` (a default room) or `room:create({ name, password }, ack)`.
     socket.on('room:create', (optionsOrAck, maybeAck) => {
@@ -238,6 +245,7 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
     socket.on('room:join', (target, ack) => {
       if (typeof ack !== 'function') return;
       const request: Partial<JoinRequest> = typeof target === 'string' ? { code: target } : target && typeof target === 'object' ? target : {};
+      if (rooms.seatCode(player.id) === String(request.code ?? '').trim().toUpperCase()) return takeSeatBack(ack); // (joining the room you already hold a seat in, from a new tab or after a refresh, is just taking the seat back: no password, no error)
       if (wrongPasswords.blocked(address)) return ack({ ok: false, error: 'TOO_MANY_ATTEMPTS' }); // (checked before the password is even looked at)
       const result = rooms.join(String(request.code ?? ''), player, request.password, request.asSpectator === true);
       if (!result.ok && result.error === 'WRONG_PASSWORD') wrongPasswords.record(address);

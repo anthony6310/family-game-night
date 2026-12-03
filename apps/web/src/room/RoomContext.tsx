@@ -82,6 +82,9 @@ interface RoomContextValue {
   restoring: boolean;
   /** One-off message to show on the Play page (e.g. "The host closed the room"). */
   notice: string | null;
+  /** This tab was closed because the player took their seat in another tab: it stays quiet (no connection, no room list) until the player chooses to take the seat back with `takeOver`. */
+  replaced: boolean;
+  takeOver: () => void;
   clearNotice: () => void;
   /** The server's current time (ms), as this phone estimates it (see lib/clockSync.ts). */
   serverNow: () => number;
@@ -105,6 +108,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const [selfId, setSelfId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(true); // (until we know whether a refreshed page still has a seat)
+  const [replaced, setReplaced] = useState(false);
+  const replacedRef = useRef(false); // the same, readable inside the socket callbacks
   const inRoomRef = useRef(false); // true once we hold a seat: a reconnect then asks for it back
 
   const disconnect = useCallback(() => {
@@ -148,6 +153,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       // Another connection of ours took over (a second tab): this one stops, and says why.
       socket.on('session:replaced', () => {
         inRoomRef.current = false;
+        replacedRef.current = true; setReplaced(true);
+        socket.disconnect(); socketRef.current = null; // (the dead connection is dropped, not kept: nothing in this tab reconnects by itself, so the two tabs can never fight over the seat)
         setRoom(null);
         setSelfId(null);
         setNotice('You joined from another tab or window, so this one was closed.');
@@ -191,7 +198,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const triedRestore = useRef(false);
   useEffect(() => {
     if (loading) return;
-    if (!hasIdentity || triedRestore.current || socketRef.current) { setRestoring(false); return; } // (nobody to restore, or a connection already exists: a room was made or joined)
+    if (!hasIdentity || triedRestore.current || socketRef.current || replacedRef.current) { setRestoring(false); return; } // (nobody to restore, or a connection already exists: a room was made or joined)
     triedRestore.current = true;
     const socket = getSocket();
     const giveUp = () => { socket.off('connect_error', giveUp); disconnect(); setRestoring(false); };
@@ -205,6 +212,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   // Sends one room request. Resolves with an error message, or null on success.
   function request(send: (socket: ClientSocket, ack: (res: Ack<JoinResult>) => void) => void): Promise<string | null> {
     return new Promise((resolve) => {
+      replacedRef.current = false; setReplaced(false); // (creating or joining a room is the player choosing this tab)
       const socket = getSocket();
       // A rejected handshake (bad token, empty name) surfaces as `connect_error`, not as an ack.
       const onConnectError = (err: Error) => {
@@ -237,6 +245,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     createRoom: (options) => request((s, ack) => (options ? s.emit('room:create', options, ack) : s.emit('room:create', ack))),
     joinRoom: (code, password, asSpectator) => request((s, ack) => s.emit('room:join', password || asSpectator ? { code, ...(password ? { password } : {}), ...(asSpectator ? { asSpectator: true } : {}) } : code, ack)),
     listRooms: () => new Promise((resolve) => {
+      if (replacedRef.current) return resolve({ rooms: [] }); // (a closed tab does not reconnect just to refresh a list)
       const socket = getSocket(); // (the connection is made if there isn't one yet: being logged in is all it takes to see the list)
       const onConnectError = (err: Error) => { disconnect(); resolve({ error: err.message }); };
       socket.once('connect_error', onConnectError);
@@ -262,6 +271,14 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     closeRoom: () => command((s, ack) => s.emit('room:close', ack)),
     restoring,
     notice,
+    replaced,
+    takeOver: () => {
+      replacedRef.current = false; setReplaced(false); setNotice(null);
+      const socket = getSocket();
+      socket.once('connect_error', () => { disconnect(); });
+      rejoin(socket, false); // (asks for the seat back; if there is none, the connection is dropped again)
+      socket.connect();
+    },
     clearNotice: () => setNotice(null),
     serverNow: () => Date.now() + clock.current.offset,
     leaveRoom: () => {

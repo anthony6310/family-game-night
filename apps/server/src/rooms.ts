@@ -465,6 +465,9 @@ export class RoomManager {
     return ok(room);
   }
 
+  /** The code of the room this player holds a seat in (or null). */
+  seatCode(playerId: string): string | null { return this.roomOfPlayer.get(playerId) ?? null; }
+
   isOffline(playerId: string): boolean {
     return this.roomFor(playerId)?.offline.has(playerId) ?? false;
   }

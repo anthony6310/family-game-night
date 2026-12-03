@@ -12,7 +12,7 @@ interface AuthState {
   profile: Profile | null;
   /** An account is "complete" once it has a display name and an avatar. */
   profileComplete: boolean;
-  /** Guests live only in this tab's sessionStorage. Nothing is stored server-side. */
+  /** A guest's name is kept in the browser's localStorage (every tab shares it). Nothing is stored server-side. */
   guestName: string | null;
   setGuestName: (name: string | null) => void;
   refreshProfile: () => Promise<void>;
@@ -23,7 +23,7 @@ const AuthContext = createContext<AuthState | null>(null);
 
 function readGuestName(): string | null {
   try {
-    return sessionStorage.getItem(GUEST_KEY);
+    return localStorage.getItem(GUEST_KEY); // (shared by every tab of this browser, like the guest's signed id: one browser is one player)
   } catch {
     return null; // storage can be blocked (private mode)
   }
@@ -80,11 +80,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (userId) setProfile(await fetchProfile(userId));
   }, [userId]);
 
+  // Another tab of this browser signed in or out as a guest: this one follows (it is one player).
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => { if (e.key === GUEST_KEY) setGuestNameState(e.newValue); };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
   const setGuestName = useCallback((name: string | null) => {
     setGuestNameState(name);
     try {
-      if (name) sessionStorage.setItem(GUEST_KEY, name);
-      else sessionStorage.removeItem(GUEST_KEY);
+      if (name) localStorage.setItem(GUEST_KEY, name);
+      else localStorage.removeItem(GUEST_KEY);
     } catch {
       /* ignore: the name still works in memory for this page load */
     }

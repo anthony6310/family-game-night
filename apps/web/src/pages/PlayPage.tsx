@@ -12,7 +12,7 @@ const REFRESH_MS = 3000; // how often the list of rooms refreshes while you look
 export function PlayPage() {
   const navigate = useNavigate();
   const { session, profile, guestName, signOut } = useAuth();
-  const { createRoom, joinRoom, listRooms, notice, clearNotice } = useRoom();
+  const { createRoom, joinRoom, listRooms, notice, clearNotice, replaced, takeOver, restoring } = useRoom();
   const [rooms, setRooms] = useState<RoomListing[] | null>(null); // null = not loaded yet
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -30,10 +30,11 @@ export function PlayPage() {
     else setRooms(result.rooms);
   }, [listRooms]);
   useEffect(() => {
+    if (restoring) return; // (a refreshed or new tab first asks for the seat it may hold; only then does it look at the list: asking for the list first made the connection the restore needed)
     void refresh();
     const timer = setInterval(() => void refresh(), REFRESH_MS);
     return () => clearInterval(timer);
-  }, [refresh]);
+  }, [refresh, restoring]);
 
   // Run a create/join request, then enter the lobby or show why it failed.
   async function enter(request: () => Promise<string | null>) {
@@ -83,7 +84,7 @@ export function PlayPage() {
               <div className="room-info">
                 <strong className="room-name">{room.hasPassword && <span title="Needs a password"><Icon name="lock" /> </span>}{room.name}</strong>
                 <span className="muted">
-                  Host: {room.hostName} · {room.members}/{room.capacity} · {room.gameName ?? 'No game picked'} · {status(room)}
+                  Code {room.code} · Host: {room.hostName} · {room.members}/{room.capacity} · {room.gameName ?? 'No game picked'} · {status(room)}
                 </span>
               </div>
               <button className="primary" disabled={busy || room.full} onClick={() => onJoin(room)}>{room.full ? 'Full' : 'Join'}</button>
@@ -120,6 +121,7 @@ export function PlayPage() {
       </section>
 
       {notice && <p className="muted" onClick={clearNotice}>{notice}</p>}
+      {replaced && <button type="button" onClick={takeOver}>Use this tab instead</button>}
 
       <button className="link" onClick={() => navigate('/history')}>Winners history</button>
       {session && <button className="link" onClick={() => navigate('/profile')}>Edit profile</button>}

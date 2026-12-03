@@ -1,10 +1,10 @@
 import {
   AdditiveBlending, AmbientLight, BoxGeometry, CanvasTexture, CatmullRomCurve3, TubeGeometry, CircleGeometry, Color, ConeGeometry, CylinderGeometry, DirectionalLight, DoubleSide, Group, HemisphereLight, Mesh,
-  Fog, Float32BufferAttribute, IcosahedronGeometry, LatheGeometry, Points, PointsMaterial, MeshBasicMaterial, MeshStandardMaterial, Object3D, PerspectiveCamera, RepeatWrapping, RingGeometry, Scene, SphereGeometry, SRGBColorSpace, Sprite, SpriteMaterial, TorusGeometry, Vector2, Vector3, Matrix4, Quaternion, Euler,
+  Fog, PlaneGeometry, Float32BufferAttribute, IcosahedronGeometry, LatheGeometry, Points, PointsMaterial, MeshBasicMaterial, MeshStandardMaterial, Object3D, PerspectiveCamera, RepeatWrapping, RingGeometry, Scene, SphereGeometry, SRGBColorSpace, Sprite, SpriteMaterial, TorusGeometry, Vector2, Vector3, Matrix4, Quaternion, Euler,
   WebGLRenderer, BufferGeometry, type Material,
 } from 'three';
 import {
-  BAG_MOUTH_HEIGHT, BAG_NECK_RADIUS, BAG_TILT, BAG_TOP_EXTRA, SANTA_NEUTRAL_BAG_COLOR, lobPlan, type SantaBagView, type SantaKickedView, type SantaLandedView, type SantaSackView } from '@fgn/shared';
+  BAG_MOUTH_HEIGHT, BAG_NECK_RADIUS, BAG_TILT, BAG_TOP_EXTRA, SANTA_NEUTRAL_BAG_COLOR, lobPlan, santaBagPoints, type SantaBagView, type SantaLandedView, type SantaSackView } from '@fgn/shared';
 import { audio } from '../../audio/spatialAudio';
 import { createRoundClock } from '../../audio/roundClock';
 import { giftGrab, giftIn, giftMiss, giftToss } from '../../audio/santaSounds';
@@ -16,13 +16,13 @@ import type { Pull } from '../ThrowPad';
 export interface ElfStyle { name: string; color: string }
 
 // The camera: behind your elf and high up, looking along the way the elf faces (towards the bags, with the sleigh beyond them).
-const CAM_BACK = 7; // this far behind the elf...
-const CAM_HEIGHT = 27; // ...and this high...
+const CAM_BACK = 4.165; // this far behind the elf (7 at first, then 5.95, now 30% closer again)...
+const CAM_HEIGHT = 19.51; // ...and this high (27 at first, then 22.95, now 15% lower again)...
 const CAM_AHEAD = 13; // ...looking at the floor this far in front of the elf (a steep angle, so the bags' mouths can be seen)
 const FOV_MIN = 62; // (a tall phone screen is given a wider view, so the whole route of the bags still fits across it)
 const FOV_MAX = 88;
 const MOUTH_HEIGHT = BAG_MOUTH_HEIGHT; // (the bag's shape, tilt and the zones that judge gifts are shared with the server: packages/shared/src/santaBag.ts)
-const PILE_MAX = 18; // how many gifts are drawn in an elf's pile (it never shrinks: the gifts never run out)
+const PILE_MAX = 36; // how many gifts are drawn in an elf's pile (18 before: double; it never shrinks: the gifts never run out)
 const THROW_ANIM = 0.3; // seconds for the arm swing
 
 
@@ -52,16 +52,16 @@ const angleDiff = (a: number, b: number) => { let d = (b - a) % (Math.PI * 2); i
 interface Elf { group: Group; armL: Group; armR: Group; held: Group | null; tag: Sprite; yaw: number; wantYaw: number; throwAge: number; x: number; z: number; restYaw: number; pile: Group[]; style: ElfStyle }
 interface BagVisual {
   id: number; group: Group; tilt: Group; mouth: Object3D; body: MeshStandardMaterial; rim: MeshStandardMaterial; halo: MeshBasicMaterial; haloMesh: Mesh;
-  shape: LatheGeometry; r: number; lipGroup: Group; inside: Mesh; ring: Mesh; tails: Group; tailSegs: Mesh[]; lip: Mesh; bowPivot: Group; bowGroup: Group; bowLoops: Mesh[]; heap: Group; heapKey: string; heapGifts: Group[]; color: Color; glow: number; cinch: number; strobe: number; wasShut: boolean; scale: number; view: SantaBagView; x: number; z: number; y: number;
+  shape: LatheGeometry; r: number; lipGroup: Group; inside: Mesh; ring: Mesh; tails: Group; tailSegs: Mesh[]; lip: Mesh; bowPivot: Group; bowGroup: Group; bowLoops: Mesh[]; color: Color; glow: number; cinch: number; strobe: number; wasShut: boolean; scale: number; label: Mesh<PlaneGeometry, MeshBasicMaterial>; labelValue: number; labelPop: number; view: SantaBagView; x: number; z: number; y: number;
 }
 interface Flight { group: Group; shadow: Mesh; v: SantaSackView['flying'][number] }
-type EffectKind = 'in' | 'miss' | 'kick';
+type EffectKind = 'in' | 'miss';
 interface Effect { kind: EffectKind; group: Group; age: number; x: number; y: number; z: number; bag: number | null; at: number; owner: string; vx?: number; vz?: number }
 interface Flash { sprite: Sprite; age: number; life: number; size: number }
 interface Floater { sprite: Sprite; age: number; x: number; y: number; z: number }
 
 /**
- * Everything three.js for a Santa's Sack round, kept apart from React (the same shape as the other scenes): React hands it each server view (`pushView`)
+ * Everything three.js for a Santa's Helpers round, kept apart from React (the same shape as the other scenes): React hands it each server view (`pushView`)
  * and a container; it owns the renderer, the loop and the cleanup.
  *
  * Look: a workshop floor. Your camera sits high behind YOUR elf, who stands among a pile of gift boxes in your own color, and looks past them at the big bags
@@ -89,7 +89,6 @@ export class SantaSackScene {
   private bags = new Map<number, BagVisual>();
   private flights = new Map<number, Flight>();
   private seenLanded = new Set<number>();
-  private seenKicked = new Set<number>();
   private effects: Effect[] = [];
   private flashes: Flash[] = [];
   private floaters: Floater[] = [];
@@ -181,12 +180,6 @@ export class SantaSackScene {
       this.seenLanded.add(l.id);
       if (this.serverNow() - l.at < 700) this.land(l); // (someone arriving late does not see the old ones)
     }
-    // Gifts pushed out of a full bag: each tumbles out of the mouth and falls (a picture only).
-    for (const k of view.kicked) {
-      if (this.seenKicked.has(k.id)) continue;
-      this.seenKicked.add(k.id);
-      if (this.serverNow() - k.at < 700) this.kickOut(k);
-    }
     for (const id of [...this.elves.keys()]) if (!(id in view.players)) this.removeElf(id);
   }
 
@@ -215,7 +208,8 @@ export class SantaSackScene {
     cancelAnimationFrame(this.rafId);
     this.resizeObserver.disconnect();
     for (const e of this.elves.values()) disposeNameTag(e.tag);
-    for (const b of this.bags.values()) { b.body.dispose(); b.rim.dispose(); b.halo.dispose(); }
+    for (const b of this.bags.values()) { b.body.dispose(); b.rim.dispose(); b.halo.dispose(); b.label.material.dispose(); }
+    this.pointTextures.forEach((t) => t.dispose());
     for (const f of this.floaters) disposeNameTag(f.sprite);
     for (const f of this.flashes) f.sprite.material.dispose();
     this.ownerMaterials.forEach((m) => m.dispose());
@@ -224,6 +218,22 @@ export class SantaSackScene {
     this.renderer.domElement.remove();
   }
 
+  private labelPlane = this.track(new PlaneGeometry(1, 1));
+  private pointTextures = new Map<number, CanvasTexture>();
+  /** The number for a bag worth `n` points: just the digits (no background), in a color per value (1 blue, 2 green, 5 gold, 10 red) with a dark outline. Drawn once per value. */
+  private pointsTexture(n: number): CanvasTexture {
+    let t = this.pointTextures.get(n);
+    if (!t) {
+      const c = document.createElement('canvas'); c.width = c.height = 128;
+      const g = c.getContext('2d')!;
+      const color = n >= 10 ? '#ff4d6a' : n >= 5 ? '#ffc233' : n >= 2 ? '#52e07f' : '#6bb8ff';
+      g.font = `900 ${n >= 10 ? 96 : 118}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.lineJoin = 'round'; g.lineWidth = 16; g.strokeStyle = 'rgba(20,12,8,0.85)'; g.strokeText(String(n), 64, 70); // (just the number: a dark outline so it reads on the bag, and no background, so the mouth stays visible)
+      g.fillStyle = color; g.fillText(String(n), 64, 70);
+      t = new CanvasTexture(c); t.colorSpace = SRGBColorSpace; this.pointTextures.set(n, t);
+    }
+    return t;
+  }
   private track<T extends { dispose(): void }>(thing: T): T { this.disposables.push(thing); return thing; }
 
   // ---------- the world ----------
@@ -336,9 +346,9 @@ export class SantaSackScene {
     for (let i = 0; i < PILE_MAX; i++) {
       const gift = this.makeGift(CHRISTMAS_WRAPS[(i * 5 + id.length) % CHRISTMAS_WRAPS.length], i % 6, this.ribbonVariants[i % this.ribbonVariants.length]); // (the pile is a mix of Christmas wrapping; what the elf throws is in the player's color)
       const a = Math.PI * 0.55 + (i / (PILE_MAX - 1)) * Math.PI * 0.9 + rand(-0.08, 0.08); // (angle from the elf's front: round the left side, the back and the right side)
-      const r = 2.1 + (i % 3) * 0.5 + rand(0, 0.2);
+      const r = 2.1 + (i % 4) * 0.45 + rand(0, 0.2); // (four rings now, so the doubled pile is not crowded)
       const lx = Math.cos(a) * r, lz = Math.sin(a) * r; // (in the elf's frame: x ahead, z to its right)
-      gift.position.set(st.x + fx * lx - fz * lz, this.giftSizes[i % 6][1] / 2 + (i >= PILE_MAX - 6 ? 0.8 : 0), st.z + fz * lx + fx * lz);
+      gift.position.set(st.x + fx * lx - fz * lz, this.giftSizes[i % 6][1] / 2 + (i >= PILE_MAX - 12 ? 0.8 : 0), st.z + fz * lx + fx * lz);
       gift.rotation.y = rand(0, Math.PI);
       this.scene.add(gift);
       pile.push(gift);
@@ -410,44 +420,6 @@ export class SantaSackScene {
    * A gift is pushed out of a full bag: it starts in the mouth, keeps the bag's own sideways speed (the bag is travelling round its route) with only a little push outward, and falls to the floor
    * tumbling, then shrinks away. It never flies out and it touches nothing: it is a picture, not part of the physics.
    */
-  private kickOut(k: SantaKickedView) {
-    const bag = this.bags.get(k.bag);
-    const group = this.makeGift(this.colorOf(k.owner), k.kind);
-    const start = new Vector3(0, 4, 0);
-    let vx = 0, vz = 0;
-    if (bag) {
-      bag.mouth.getWorldPosition(start);
-      const a = this.orbitAt(bag.view, k.at), b2 = this.orbitAt(bag.view, k.at + 100);
-      vx = (b2.x - a.x) * 10 + Math.cos(a.angle) * 0.9; vz = (b2.z - a.z) * 10 + Math.sin(a.angle) * 0.9; // (the bag's own speed, plus a gentle push away from the middle)
-    }
-    group.position.copy(start);
-    this.scene.add(group);
-    this.effects.push({ kind: 'kick', group, age: 0, x: start.x, y: start.y, z: start.z, bag: k.bag, at: k.at, owner: k.owner, vx, vz });
-    audio.play(giftMiss, start.x, start.z, 0.4, 0.8);
-  }
-
-  /** The heap in a bag's mouth: its gifts (up to 5), each in its thrower's color, in two layers (3, then 2). It is rebuilt whenever the bag's gifts change; a new one pops in just after the thrown gift has dropped in. */
-  private syncHeap(b: BagVisual, seconds: number, cinch: number) {
-    const gifts = b.view.gifts ?? [];
-    const key = gifts.map((x) => x.owner + ':' + x.kind).join('|');
-    if (key !== b.heapKey) {
-      const grew = gifts.length > b.heapGifts.length;
-      for (const g of b.heapGifts) b.heap.remove(g);
-      b.heapGifts = gifts.map((x, i) => {
-        const g = this.makeGift(this.colorOf(x.owner), x.kind);
-        const layer = i < 3 ? 0 : 1, n = layer === 0 ? 3 : 2, j = layer === 0 ? i : i - 3;
-        const a = (j / n) * Math.PI * 2 + (layer === 0 ? 0.5 : 1.6), rad = (layer === 0 ? 0.42 : 0.2) * b.r;
-        g.position.set(Math.cos(a) * rad, b.r * 2.12 + 0.4 + layer * 0.85, Math.sin(a) * rad);
-        g.rotation.set(0.15 * Math.sin(i * 3.1), i * 1.9, 0.15 * Math.cos(i * 2.3));
-        g.userData.born = grew && i === gifts.length - 1 ? seconds + 0.25 : -1e9; // (only a gift that has just gone in pops in)
-        b.heap.add(g);
-        return g;
-      });
-      b.heapKey = key;
-    }
-    for (const g of b.heapGifts) { const u = clamp((seconds - (g.userData.born as number)) / 0.25, 0, 1); g.scale.setScalar(Math.max(0.001, 0.3 + 0.7 * smooth(u)) * (u <= 0 ? 0.001 : 1)); }
-    b.heap.visible = cinch < 0.25; // (the heap is inside the bag: it goes when the mouth cinches shut)
-  }
 
   /** A gift has come down: into a bag (it drops into the mouth with a gold flash and sparkles and disappears), or onto the floor (it bounces, then fades). */
   private land(l: SantaLandedView) {
@@ -504,17 +476,21 @@ export class SantaSackScene {
     bowPivot.add(bowGroup);
     const mouth = new Object3D(); // (the middle of the mouth: where a gift goes in; 2.3 mouths up)
     mouth.position.y = r * MOUTH_HEIGHT;
-    const heap = new Group();
-    tilt.add(bag, lipGroup, inside, ring, tails, bowPivot, mouth, heap);
+    tilt.add(bag, lipGroup, inside, ring, tails, bowPivot, mouth);
     tilt.rotation.x = BAG_TILT; // (leaning out: the group is turned so that its +z points away from the middle, see the loop)
     group.add(tilt);
     // The glow: a soft ring of light on the snow round the bag (shown for the bag's controller and for the closing warning).
     const halo = this.track(new MeshBasicMaterial({ map: this.glowTexture, color: '#ffffff', transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false }));
     const haloMesh = new Mesh(this.track(new CircleGeometry(r * 2.6, 32)), halo);
     haloMesh.rotation.x = -Math.PI / 2; haloMesh.position.y = 0.08;
+    // What a gift is worth in this bag: a number badge floating over its mouth (hidden while the bag is shut, bigger after it reopens: see the frame loop).
+    // It lies FLAT in the plane of the mouth (a child of the bag's own leaning group, not a billboard): it turns with the sack, so it can only really be read from the side the mouth faces.
+    const label: Mesh<PlaneGeometry, MeshBasicMaterial> = new Mesh(this.labelPlane, new MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+    label.rotation.x = -Math.PI / 2; label.position.y = r * MOUTH_HEIGHT + 0.04 * r; label.visible = false; // (its top points up and in towards the middle of the route, so it reads upright to a player looking at the mouth)
+    tilt.add(label);
     this.scene.add(haloMesh, group);
     const p = this.orbitAt(b, this.serverNow());
-    const v: BagVisual = { id: b.id, group, tilt, mouth, body, rim, halo, haloMesh, shape, r, lipGroup, inside, ring, tails, tailSegs, lip, bowPivot, bowGroup, bowLoops, heap, heapKey: '\u0000', heapGifts: [], color: new Color(SANTA_NEUTRAL_BAG_COLOR), glow: 0, cinch: -1, strobe: 0, wasShut: false, scale: 1, view: b, x: p.x, z: p.z, y: 0 };
+    const v: BagVisual = { id: b.id, group, tilt, mouth, body, rim, halo, haloMesh, shape, r, lipGroup, inside, ring, tails, tailSegs, lip, bowPivot, bowGroup, bowLoops, color: new Color(SANTA_NEUTRAL_BAG_COLOR), glow: 0, cinch: -1, strobe: 0, wasShut: false, scale: 1, label, labelValue: 0, labelPop: 1, view: b, x: p.x, z: p.z, y: 0 };
     this.bags.set(b.id, v);
     this.shapeBag(v, 0);
     return v;
@@ -652,8 +628,13 @@ export class SantaSackScene {
       if (shut) { const u = clamp(since / 450, 0, 1); cinch = since < 450 ? 1 - Math.pow(1 - u, 3) + Math.sin(u * Math.PI) * 0.08 : 1; }
       else if (serverMs >= openAt && sinceOpen < 350) cinch = 1 - smooth(sinceOpen / 350);
 
+      // The number on the mouth: what a gift is worth now. Hidden while the bag is shut; when it opens again it shows the next step up, popping in (1 -> 2, 2 -> 5, 5 -> 10).
+      const worth = santaBagPoints(bv.points, openAt, serverMs);
+      if (worth !== b.labelValue) { if (b.labelValue !== 0 && !shut) b.labelPop = 0; b.labelValue = worth; b.label.material.map = this.pointsTexture(worth); b.label.material.needsUpdate = true; }
+      b.labelPop = Math.min(1, b.labelPop + dt / 0.55);
+      b.label.visible = !shut;
+      const badge = bv.radius * (1.15 + 0.6 * Math.sin(b.labelPop * Math.PI) * (1 - b.labelPop)); b.label.scale.set(badge, badge, 1);
       this.shapeBag(b, Math.min(1, Math.max(0, cinch)));
-      this.syncHeap(b, seconds, cinch);
       if (b.bowGroup.visible) b.bowLoops.forEach((loop, i) => { const side = loop.userData.side as number; loop.rotation.x = side * 0.07 * Math.sin(seconds * 2.2 + b.id * 1.3 + i); loop.position.y = -b.r * (0.05 + 0.02 * Math.sin(seconds * 2.2 + b.id * 1.3 + i + 1)); }); // (the bow keeps the pose set in shapeBag and only flops a very little round it)
       if (shut !== b.wasShut) { // the bag has just been cinched or let go: a pull (a thunk) or a loosening pop (not for someone arriving mid-round)
         if (Math.abs(serverMs - (shut ? closeAt : openAt)) < 800) audio.playFlat(shut ? giftMiss : giftGrab, shut ? 0.5 : 0.35);
@@ -676,14 +657,7 @@ export class SantaSackScene {
     for (let i = this.effects.length - 1; i >= 0; i--) {
       const e = this.effects[i];
       e.age += dt;
-      if (e.kind === 'kick') {
-        // Tumbling out of the mouth and falling: down by gravity with the bag's own sideways speed (no more once it is on the floor), spinning; then it shrinks away.
-        const t = e.age, y = Math.max(0.45, e.y - 0.5 * 16 * t * t), onFloor = y <= 0.451, slide = onFloor ? 0.25 : 1;
-        e.group.position.set(e.x + (e.vx ?? 0) * Math.min(t, 0.9) * slide, y, e.z + (e.vz ?? 0) * Math.min(t, 0.9) * slide);
-        if (!onFloor) e.group.rotation.set(t * 6, t * 4, t * 5);
-        e.group.scale.setScalar(t > 1.0 ? Math.max(0.01, 1 - (t - 1.0) / 0.4) : 1);
-        if (t > 1.4) this.dropEffect(i);
-      } else if (e.kind === 'in') {
+      if (e.kind === 'in') {
         const bag = e.bag !== null ? this.bags.get(e.bag) : undefined;
         const mouthAt = new Vector3(e.x, 1, e.z);
         if (bag) bag.mouth.getWorldPosition(mouthAt);

@@ -1,7 +1,7 @@
 import { grain, type SoundFn } from './snowSounds';
 import { noise, whoosh } from './synth';
 
-/** Santa's Sack sounds, MADE LIVE by the browser's audio engine (no sound files). Same signature as every other sound (see snowSounds.ts). */
+/** Santa's Helpers sounds, MADE LIVE by the browser's audio engine (no sound files). Same signature as every other sound (see snowSounds.ts). */
 const rand = (min: number, max: number) => min + Math.random() * (max - min);
 
 function bell(ctx: BaseAudioContext, out: AudioNode, t: number, freq: number, length: number, level: number) {

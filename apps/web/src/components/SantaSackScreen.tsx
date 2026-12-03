@@ -27,7 +27,7 @@ interface Props {
 }
 
 /**
- * The Santa's Sack round: a full-screen three.js workshop seen from high behind your own elf (spectators pick whose elf to watch from), a small HUD (the clock,
+ * The Santa's Helpers round: a full-screen three.js workshop seen from high behind your own elf (spectators pick whose elf to watch from), a small HUD (the clock,
  * how many bags each elf controls) and the drag-and-launch control (see ThrowPad). 
  * The ending is the shared winner moment (GAME_RULES.md #2): your own view for a moment, then the camera glides to the winner's elf.
  * Loaded on demand (see LobbyPage) so the landing page doesn't download three.js.
@@ -86,8 +86,8 @@ export default function SantaSackScreen({ game, players, colors, selfId, serverN
   };
 
   const standings = Object.entries(game.players)
-    .map(([id, p]) => ({ id, bags: p.controlled, style: styles[id] }))
-    .sort((a, b) => b.bags - a.bags);
+    .map(([id, p]) => ({ id, points: p.points, style: styles[id] }))
+    .sort((a, b) => b.points - a.points);
 
   return (
     <div className="snow-screen santa-screen">
@@ -97,15 +97,15 @@ export default function SantaSackScreen({ game, players, colors, selfId, serverN
       <div className="snow-hud">
         <div className="snow-timer">{remainingMs <= 0 ? 'Time!' : Math.ceil(remainingMs / 1000)}</div>
         <ul className="snow-standings">
-          {standings.map(({ id, bags, style }) => (
+          {standings.map(({ id, points, style }) => (
             <li key={id} className={id === selfId ? 'me' : ''}>
               <span className="dot" style={{ background: style?.color }} />
               <span className="snow-name">{style?.name ?? '?'}</span>
-              <span className="snow-size" title="Bags this elf controls (the most gifts in it): whoever controls the most bags at the end wins">{bags} {bags === 1 ? 'bag' : 'bags'}</span>
+              <span className="snow-size" title="Points this elf has scored: whoever has the most at the end wins">{points} {points === 1 ? 'pt' : 'pts'}</span>
             </li>
           ))}
         </ul>
-        {isPlayer && !frozen && <p className="snow-hint">Pull back to aim, let go to throw · the harder you pull, the farther it flies · a bag holds 5 gifts and the elf with the most controls it (it takes their color; a full bag pushes out a gift of another color): control the most bags to win · bags that flash are about to be cinched shut and bounce gifts away!</p>}
+        {isPlayer && !frozen && <p className="snow-hint">Pull back to aim, let go to throw · the harder you pull, the farther it flies · every bag shows what a gift in it is worth (1, 2 or 5): score the most points to win · bags that flash are about to be cinched shut and bounce gifts away, and a bag that reopens is worth more!</p>}
       </div>
 
       {winnerMoment && result && <WinnerBanner result={result} players={players} />}

@@ -65,7 +65,7 @@ export type GameAction =
   | { type: 'climb' } // Frog Climb: hop up the pole
   | { type: 'swap' } // Frog Climb: scramble to the other side of the pole
   | { type: 'jump'; at: number } // Mountain Goats: a tap, made at `at` on the phone's idea of the server clock
-  | { type: 'throw'; x: number; z: number; power: number }; // Santa's Sack: throw a gift from your pile in the direction (x, z) on the floor, with `power` 0..1 (how far)
+  | { type: 'throw'; x: number; z: number; power: number }; // Santa's Helpers: throw a gift from your pile in the direction (x, z) on the floor, with `power` 0..1 (how far)
 
 /** Tap Race, as phones see it. */
 export interface TapRaceView {
@@ -259,10 +259,10 @@ export interface SantaBagView {
   radius: number;
   /** Its place on the route when the round starts (radians; the route turns at `orbit.speed` radians a second). */
   slot: number;
-  /** The player who controls the bag right now (the most gifts in it), or null when it is empty or tied (neutral). The bag takes this player's color. */
+  /** The player whose gift last scored in this bag, or null while it is empty (neutral). The bag takes this player's color and glows in it: a bit of fun feedback, it does not mean anyone owns the bag. */
   leader: string | null;
-  /** The gifts in the bag, oldest first, at most 5: the phones draw them as a heap in the mouth, each in its thrower's color. */
-  gifts: SantaBagGiftView[];
+  /** What a gift is worth in this bag at the start: 1, 2 or 5. After the bag has closed and reopened (`lid.openAt` has passed) it is worth the next step up (`santaBagPoints`: 2, 5 or 10). Phones show the number on the mouth, and hide it while the bag is shut. */
+  points: number;
   /** While the server clock is between `closeAt` and `openAt` the bag is cinched shut: nothing can go in it and gifts bounce off it. It strobes for `warnMs` before `closeAt`. */
   lid: { closeAt: number; openAt: number };
 }
@@ -271,14 +271,10 @@ export interface SantaBagView {
  * (p0, v0, t0) from the bounce and `bounces` goes up. `kind` is its shape (0..5) and `owner` gives it its color.
  */
 export interface SantaFlyingView { id: number; owner: string; kind: number; x0: number; y0: number; z0: number; vx: number; vy: number; vz: number; g: number; t0: number; bounces: number }
-/** A gift pushed out of a full bag to make room: drawn tumbling out of the bag's mouth and falling (a picture only; nothing is simulated). */
-export interface SantaKickedView { id: number; owner: string; kind: number; bag: number; at: number }
-/** One gift sitting in a bag: its thrower (the heap shows it in their color) and its shape. */
-export interface SantaBagGiftView { owner: string; kind: number }
 /** A gift that has just come down, at (x, y, z): into the bag `bag` (it went into its scoring zone and scored) or (null) onto the floor. Shown for a moment. */
-export interface SantaLandedView { id: number; owner: string; kind: number; x: number; y: number; z: number; bag: number | null; at: number }
+export interface SantaLandedView { id: number; owner: string; kind: number; x: number; y: number; z: number; bag: number | null; points: number; at: number }
 
-/** Santa's Sack, as phones see it. Streamed ~20 times a second while the round runs. */
+/** Santa's Helpers, as phones see it. Streamed ~20 times a second while the round runs. */
 export interface SantaSackView {
   gameId: 'santa-sack';
   startsAt: number;
@@ -297,11 +293,10 @@ export interface SantaSackView {
   lob: SantaLobParams;
   /** A drag shorter than this (as a power, 0..1) is not a throw. */
   throwMinPower: number;
-  /** How many bags each player controls right now (the player with the most bags at the end wins). Their gifts never run out. */
-  players: Record<string, { controlled: number }>;
+  /** Each player's points so far (the player with the most at the end wins). Their gifts never run out. */
+  players: Record<string, { points: number }>;
   flying: SantaFlyingView[];
   landed: SantaLandedView[];
-  kicked: SantaKickedView[];
 }
 
 /** What phones are told about a running round: one shape per game, told apart by `gameId`. */

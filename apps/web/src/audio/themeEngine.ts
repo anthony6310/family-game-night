@@ -125,7 +125,7 @@ export const SNOWBALL_THEME: ThemeSpec = { tonic: 55, minor: true, bpm: 124, cho
 export const PENGUIN_LASSO_THEME: ThemeSpec = { tonic: 53, minor: false, bpm: 100, chords: [0, 3, 5, 4, 0, 3, 4, 0], tune: ['rise', 'lilt', 'bounce', 'fall', 'rise', 'lilt', 'call', 'hold'], lead: 'marimba', comp: 'pad', bass: 'walk', drums: 'light', shaker: true };
 /** Fishing: an up-beat day by the sea: bells and marimba arpeggios over a walking bass, a light shuffle and shakers. */
 export const FISHING_THEME: ThemeSpec = { tonic: 48, minor: false, bpm: 112, chords: [0, 5, 3, 4, 0, 5, 3, 0], tune: ['lilt', 'hop', 'call', 'rise', 'lilt', 'bounce', 'call', 'fall'], lead: 'bell', comp: 'arp', bass: 'walk', drums: 'light', shaker: true };
-/** Santa's Sack: festive and bouncy: bells and sleigh-bell shakers over a strum and a happy beat. */
+/** Santa's Helpers: festive and bouncy: bells and sleigh-bell shakers over a strum and a happy beat. */
 export const SANTA_SACK_THEME: ThemeSpec = { tonic: 50, minor: false, bpm: 126, chords: [0, 3, 0, 4, 0, 3, 4, 0], tune: ['bounce', 'hop', 'bounce', 'call', 'bounce', 'hop', 'rise', 'hold'], lead: 'bell', comp: 'strum', bass: 'walk', drums: 'bounce', shaker: true };
 /** Snowflake Match: snow drifting down: slow, twinkling bells over a soft sustained bass. */
 export const SNOWFLAKE_MATCH_THEME: ThemeSpec = { tonic: 60, minor: false, bpm: 76, chords: [0, 2, 5, 3, 0, 2, 3, 4], tune: ['rest2', 'long', 'rest2', 'rise', 'rest2', 'long', 'fall', 'hold'], lead: 'bell', comp: 'arp', bass: 'sustain', drums: 'none' };

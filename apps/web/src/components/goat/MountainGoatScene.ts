@@ -129,7 +129,7 @@ function buildBird(): { group: Group; wings: Mesh[] } {
 
 /**
  * Everything three.js for Closing the Gap: an overhead, tilted view of ONE goat (yours, or the player a spectator follows) on its ledge with the next ledge across the gap.
- * The marker is an arc and arrowhead like Santa's Sack's throw aim, in the player's colour. The ledges are brown, grassy-topped cliffs that drop away into black. A bird may patrol the gap.
+ * The marker is an arc and arrowhead like Santa's Helpers's throw aim, in the player's colour. The ledges are brown, grassy-topped cliffs that drop away into black. A bird may patrol the gap.
  * The leap, the fall and the climb back are drawn from the view's `last` tap and `armedAt` and the clock, so the picture is a pure function of the server's numbers.
  * Travel is left to right on a wide screen and bottom to top on a tall one.
  */
@@ -184,7 +184,7 @@ export class MountainGoatScene {
     this.scene.add(new AmbientLight('#ffffff', 0.95));
     const sun = new DirectionalLight('#fff4dc', 1.4); sun.position.set(-8, 20, 10); this.scene.add(sun);
 
-    // the marker: a see-through arc in the player's colour with an arrowhead (the shape of Santa's Sack's aim arc)
+    // the marker: a see-through arc in the player's colour with an arrowhead (the shape of Santa's Helpers's aim arc)
     this.aimMaterial = new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthWrite: false });
     this.aimTube = new Mesh(new BufferGeometry(), this.aimMaterial);
     this.aimHead = new Mesh(new ConeGeometry(1, 1, 12), this.aimMaterial);

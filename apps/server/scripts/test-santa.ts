@@ -1,6 +1,6 @@
-/** Santa's Sack engine:  npm run test:santa -w @fgn/server */
+/** Santa's Helpers engine:  npm run test:santa -w @fgn/server */
 import { createSantaSack, lobPlan, DEFAULT_SANTA as cfg } from '../src/games/santaSack';
-import { BAG_MOUTH_HEIGHT, BAG_SCORE_DEPTH, BAG_TOP_EXTRA, PLAYER_COLORS, SANTA_NEUTRAL_BAG_COLOR, bagFrame, inOuterZone, inScoringZone, mouthCentre, type SantaSackView } from '@fgn/shared';
+import { BAG_MOUTH_HEIGHT, BAG_SCORE_DEPTH, BAG_TOP_EXTRA, PLAYER_COLORS, SANTA_NEUTRAL_BAG_COLOR, bagFrame, inOuterZone, inScoringZone, mouthCentre, santaBagPoints, santaUpgrade, type SantaSackView } from '@fgn/shared';
 
 let failures = 0;
 const check = (name: string, ok: boolean) => { if (!ok) failures++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); };
@@ -23,7 +23,7 @@ const PHASE = cfg.phaseMs;
   check('there are always 9 bags, whatever the number of players (2, 3, 5 or 8)', counts);
   check('every bag is between 2.07 and 2.7 (the old range 1.8 to 3.0, with the smallest 15% bigger and the biggest 10% smaller): all close in size, with some variance that uses the whole range', inRange && varied.size > 100 && biggest > cfg.bagRadiusMax - 0.05 && smallest < cfg.bagRadiusMin + 0.05 && Math.abs(cfg.bagRadiusMin - 1.8 * 1.15) < 1e-9 && Math.abs(cfg.bagRadiusMax - 3 * 0.9) < 1e-9);
   const v = view(e.init(ids(4), 0));
-  check('nothing in the view gives a bag a different value (all worth the same: one bag)', v.bags.every((b) => !('points' in b) && !('size' in b)) && !('bagPoints' in cfg));
+  check('every bag in the view has its starting number (1, 2 or 5); size does not change what it is worth', v.bags.every((b) => [1, 2, 5].includes(b.points) && !('size' in b)));
   const spacing = (2 * Math.PI * cfg.orbitRadius) / 9;
   check('9 bags, even 9 of the biggest possible, fit on the route without touching (even their round bellies)', spacing > 2 * cfg.bagRadiusMax * 1.35);
   const slots = e.init(ids(3), 0).bags.map((b) => b.slot);
@@ -48,7 +48,7 @@ const PHASE = cfg.phaseMs;
   check('in the second quarter a random 3 to 6 bags are closed; in the third the OTHER bags are closed (all 9 are closed exactly once)', ok && firstCounts.size > 1 && [...firstCounts].every((n) => n >= 3 && n <= 6));
   check('in the first and the last quarter every bag is open', nobodyAtTwoQuarters);
   const v = view(e.init(ids(2), 5000));
-  check('the view says when each lid is on (closeAt / openAt on the server clock) and how long before closing a bag strobes (3 s)', v.warnMs === 3000 && v.bags.every((b) => b.lid.openAt - b.lid.closeAt === PHASE && b.lid.closeAt >= 5000 + PHASE) && v.bags.every((b) => b.leader === null && Array.isArray(b.gifts) && b.gifts.length === 0));
+  check('the view says when each lid is on (closeAt / openAt on the server clock) and how long before closing a bag strobes (3 s)', v.warnMs === 3000 && v.bags.every((b) => b.lid.openAt - b.lid.closeAt === PHASE && b.lid.closeAt >= 5000 + PHASE) && v.bags.every((b) => b.leader === null && !('gifts' in b)));
 }
 
 // ---- the aim: the cursor is in the air a little above the bags' mouths (15% above the average mouth height), not down at the floor ----
@@ -196,10 +196,11 @@ function sweep(eng: Eng, st: St, from: string, bagId: number, target: { x: numbe
 }
 
 {
-  // control: the player with the most gifts in a bag controls it; a tie or an empty bag is neutral; every bag is worth the same (one)
+  // scoring: every bag has a number on its mouth and a gift that goes in scores it for the thrower; the bag takes the color of whoever scored last (only for show)
   const { eng, st: base } = still(4);
   const smallBag = base.bags[1];
-  const s0 = alone(base, smallBag.id, SOUTH, 'open');
+  const withPoints = (st: St, id: number, points: number, lid?: { closeAt: number; openAt: number }): St => ({ ...st, bags: st.bags.map((b) => (b.id === id ? { ...b, points, ...(lid ?? {}) } : b)) });
+  const s0 = withPoints(alone(base, smallBag.id, SOUTH, 'open'), smallBag.id, 5);
   const sp = spot({ slot: SOUTH });
   const offD = middle(sweep(eng, s0, 'd', smallBag.id, sp, 1000)), offA = middle(sweep(eng, s0, 'a', smallBag.id, sp, 1000));
   check('the bottom player and the left player each have a spot that scores in the bag', offD !== undefined && offA !== undefined);
@@ -209,33 +210,48 @@ function sweep(eng: Eng, st: St, from: string, bagId: number, target: { x: numbe
     const r = settle(eng, throwAt(eng, st, id, sp.x + dx * (off ?? 0), sp.z + dz * (off ?? 0), t), t); st = r.st; t = r.t + 10;
   };
   const bagNow = () => view(st).bags.find((b) => b.id === smallBag.id)!;
-  const own = (id: string) => view(st).players[id].controlled;
-  check('an empty bag is neutral (nobody controls it)', bagNow().leader === null && own('d') === 0);
+  const pts = (id: string) => view(st).players[id].points;
+  check('an empty bag is neutral and nobody has points', bagNow().leader === null && pts('d') === 0 && pts('a') === 0);
   put('d', offD);
-  check('the first gift in makes its thrower the leader: they control the bag (and it counts as one bag)', bagNow().leader === 'd' && own('d') === 1 && own('a') === 0);
+  check('a gift in a 5-point bag scores 5 for its thrower, and the bag takes their color', pts('d') === 5 && pts('a') === 0 && bagNow().leader === 'd' && st.landed.some((l) => l.bag === smallBag.id && l.points === 5));
   put('a', offA);
-  check('a tie leaves the bag neutral again (nobody controls it)', bagNow().leader === null && own('d') === 0 && own('a') === 0);
-  put('a', offA);
-  check('the player with strictly the most gifts takes control', bagNow().leader === 'a' && own('a') === 1);
+  check('another player\'s gift scores for them, and the bag now shows THEIR color (the last gift in): nobody owns the bag', pts('a') === 5 && pts('d') === 5 && bagNow().leader === 'a');
   put('d', offD); put('d', offD);
-  check('and control changes hands when someone gets ahead', bagNow().leader === 'd' && own('d') === 1 && own('a') === 0);
-  check('the bag is never used up or sent away: it is still there and still open', view(st).bags.length === 9 && view(st).bags.some((x) => x.id === smallBag.id) && st.landed.some((l) => l.bag === smallBag.id));
-  // A bag holds at most 5 gifts: when it is full, a new one pushes out a random gift of ANOTHER color (never the thrower's), which is reported as kicked out.
-  const inBag = () => st.bags.find((b) => b.id === smallBag.id)!.gifts;
-  const tally = (id: string) => inBag().filter((x) => x.owner === id).length;
-  check('the bag so far holds 5 gifts: d has 3 and a has 2 (the most gifts controls it)', inBag().length === 5 && tally('d') === 3 && tally('a') === 2 && bagNow().leader === 'd');
-  put('d', offD);
-  check('a full bag stays at 5: a 6th gift (d) pushes out one of a\'s (the only other color) and is kept', inBag().length === 5 && tally('d') === 4 && tally('a') === 1 && view(st).kicked.length >= 1 && view(st).kicked.every((k) => k.owner === 'a' && k.bag === smallBag.id));
-  put('a', offA);
-  check('a throw that goes in never kicks out the thrower\'s own gift: a\'s gift pushes out one of d\'s', inBag().length === 5 && tally('a') === 2 && tally('d') === 3 && view(st).kicked.some((k) => k.owner === 'd'));
-  check('what phones see of the bag is the heap: the gifts, in order, each with its thrower', JSON.stringify(view(st).bags.find((b) => b.id === smallBag.id)!.gifts.map((x) => x.owner).sort()) === JSON.stringify(inBag().map((x) => x.owner).sort()) && view(st).bags.every((b) => b.gifts.length <= 5));
-  // bigger bags are worth exactly the same (one bag), they are just bigger targets
+  check('points keep adding up for every gift that goes in (d: 3 gifts = 15)', pts('d') === 15 && pts('a') === 5 && bagNow().leader === 'd');
+  check('the bag is never used up or sent away: it is still there and still open', view(st).bags.length === 9 && st.landed.some((l) => l.bag === smallBag.id));
+  // nothing piles up in a bag: the gift just disappears into it (no gifts list, nothing kicked out), and the points are all that is kept
+  put('a', offA); put('a', offA); put('d', offD);
+  check('nothing piles up in a bag: the bag keeps no gifts and nothing is ever pushed out, but every gift still scored (a 15, d 20)', !('gifts' in st.bags.find((b) => b.id === smallBag.id)!) && !('kicked' in view(st)) && pts('a') === 15 && pts('d') === 20);
+  // every bag pays its own number, whatever its size
   const largeBag = base.bags[2];
-  const sl = alone(base, largeBag.id, SOUTH, 'open');
+  const sl = withPoints(alone(base, largeBag.id, SOUTH, 'open'), largeBag.id, 2);
   const offL = middle(sweep(eng, sl, 'd', largeBag.id, sp, 1000));
   const sb = sl.stations.d, ln = Math.hypot(sp.x - sb.x, sp.z - sb.z), dxl = (sp.x - sb.x) / ln, dzl = (sp.z - sb.z) / ln;
   const rl = settle(eng, throwAt(eng, sl, 'd', sp.x + dxl * (offL ?? 0), sp.z + dzl * (offL ?? 0), 1000), 1000);
-  check('a gift in any other bag (here a different size) also makes its thrower control exactly one bag (all bags are worth the same)', view(rl.st).players.d.controlled === 1);
+  check('a gift in a 2-point bag (here a different size) scores 2', view(rl.st).players.d.points === 2);
+  // after a bag has closed and reopened it is worth the next step up: 1 -> 2, 2 -> 5, 5 -> 10
+  const worth = (startPoints: number, lid: { closeAt: number; openAt: number }) => {
+    const sx = withPoints(alone(base, smallBag.id, SOUTH, 'open'), smallBag.id, startPoints, lid);
+    const off = middle(sweep(eng, sx, 'd', smallBag.id, sp, 1000));
+    const sd = sx.stations.d, l2 = Math.hypot(sp.x - sd.x, sp.z - sd.z), x2 = (sp.x - sd.x) / l2, z2 = (sp.z - sd.z) / l2;
+    return view(settle(eng, throwAt(eng, sx, 'd', sp.x + x2 * (off ?? 0), sp.z + z2 * (off ?? 0), 1000), 1000).st).players.d.points;
+  };
+  const reopened = { closeAt: 0, openAt: 500 }, neverClosed = { closeAt: 1e9, openAt: 2e9 };
+  check('a bag that has closed and reopened pays the next step up: 1 becomes 2, 2 becomes 5, 5 becomes 10', worth(1, reopened) === 2 && worth(2, reopened) === 5 && worth(5, reopened) === 10);
+  check('a bag that has not closed yet still pays its starting number', worth(1, neverClosed) === 1 && worth(2, neverClosed) === 2 && worth(5, neverClosed) === 5);
+  check('santaBagPoints and santaUpgrade agree: 1,2,5,10 and a 10 never goes higher', santaBagPoints(1, 100, 99) === 1 && santaBagPoints(1, 100, 100) === 2 && santaUpgrade(2) === 5 && santaUpgrade(5) === 10 && santaUpgrade(10) === 10);
+}
+
+{
+  // the numbers on the bags at the start: only 1, 2 and 5, at least one of each, small ones the most common (never a 10 to begin with)
+  let always = true, onlyStart = true, ones = 0, fives = 0, total = 0;
+  for (let i = 0; i < 300; i++) {
+    const nums = createSantaSack().init(['a', 'b'], 0).bags.map((b) => b.points);
+    always &&= [1, 2, 5].every((n) => nums.includes(n)); onlyStart &&= nums.every((n) => n === 1 || n === 2 || n === 5);
+    ones += nums.filter((n) => n === 1).length; fives += nums.filter((n) => n === 5).length; total += nums.length;
+  }
+  check('every game has at least one 1, one 2 and one 5 bag, and nothing else (no 10 to start with)', always && onlyStart);
+  check(`1s are the most common and 5s the rarest (about ${(ones / 300).toFixed(1)} ones and ${(fives / 300).toFixed(1)} fives among 9 bags)`, ones > fives * 2 && fives / 300 >= 1 && ones / total > 0.4);
 }
 
 {
@@ -291,20 +307,20 @@ function sweep(eng: Eng, st: St, from: string, bagId: number, target: { x: numbe
 }
 
 {
-  // the winner controls the most bags at the end; leaving; the view
+  // the winner has the most points at the end; leaving; the view
   const eng = createSantaSack({ orbitSpeedUnits: 0, minThrowGapMs: 0 });
   const st = eng.init(['a', 'b', 'c', 'b'], 0);
-  const withCounts = (lists: Record<string, number>[]): St => ({ ...st, bags: st.bags.map((b, i) => ({ ...b, gifts: Object.entries(lists[i] ?? {}).flatMap(([owner, n]) => Array.from({ length: n }, () => ({ owner, kind: 0 }))) })) });
-  const a4 = withCounts([{ a: 3 }, { a: 1, b: 1 }, { a: 2 }, { a: 4, b: 1 }, { b: 2 }, { b: 1 }, { b: 3, a: 1 }, {}, {}]); // a controls 3 bags (the first, third and fourth), b controls 3 (5th, 6th, 7th), one tied, two empty
-  check('the score is how many bags you control at the end (ties and empty bags count for nobody)', eng.scores(a4).a === 3 && eng.scores(a4).b === 3 && eng.scores(a4).c === 0);
-  check('a tie for the most bags is a draw', eng.getWinner(a4) === null);
-  const win = withCounts([{ a: 3 }, { a: 1, b: 1 }, { a: 2 }, { a: 4, b: 1 }, { b: 2 }, { b: 1 }, { a: 1 }, {}, {}]);
-  check('the player who controls the most bags wins', eng.getWinner(win) === 'a' && eng.scores(win).a === 4 && eng.scores(win).b === 2);
-  check('nobody controls a bag: a draw', eng.getWinner(withCounts([])) === null);
+  const withPts = (points: Record<string, number>): St => ({ ...st, points: { ...st.points, ...points } });
+  const tie = withPts({ a: 12, b: 12, c: 3 });
+  check('the score is the points you have scored', eng.scores(tie).a === 12 && eng.scores(tie).b === 12 && eng.scores(tie).c === 3);
+  check('a tie for the most points is a draw', eng.getWinner(tie) === null);
+  const win = withPts({ a: 17, b: 12, c: 3 });
+  check('the player with the most points wins', eng.getWinner(win) === 'a' && eng.scores(win).a === 17);
+  check('nobody scored: a draw', eng.getWinner(withPts({})) === null);
   const gone = eng.removePlayer(win, 'a');
-  check('a player who leaves is dropped, and their gifts leave the bags with them', !('a' in gone.stations) && view(gone).players.a === undefined && view(gone).bags.every((b) => b.leader !== 'a') && eng.scores(gone).b === 4);
-  const v = view(e.init(['a', 'b'], 100));
-  check('the view has what phones need: stations, route, the 9 bags with their lids and leaders, how many bags each player controls, how a throw flies (and no sleigh or room: it is a clearing)', v.gameId === 'santa-sack' && Object.keys(v.stations).length === 2 && v.orbit.radius === cfg.orbitRadius && v.bags.length === 9 && v.players.a.controlled === 0 && v.lob.aimHeight > 1 && !('sleigh' in v) && !('room' in v));
+  check('a player who leaves is dropped, with their points, and the bags that showed their color go neutral', !('a' in gone.stations) && view(gone).players.a === undefined && view(gone).bags.every((b) => b.leader !== 'a') && !('a' in eng.scores(gone)) && eng.getWinner(gone) === 'b');
+  const v = view(eng.init(['a', 'b'], 100));
+  check('the view has what phones need: stations, route, the 9 bags with their lids, numbers and colors, each player\'s points, how a throw flies (and no sleigh or room: it is a clearing)', v.gameId === 'santa-sack' && Object.keys(v.stations).length === 2 && v.orbit.radius === cfg.orbitRadius && v.bags.length === 9 && v.bags.every((b) => [1, 2, 5].includes(b.points)) && v.players.a.points === 0 && v.lob.aimHeight > 1 && !('sleigh' in v) && !('room' in v));
 }
 
 console.log(failures === 0 ? '\nAll Santa\'s Sack checks passed.' : `\n${failures} check(s) FAILED.`);

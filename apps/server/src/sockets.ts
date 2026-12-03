@@ -299,7 +299,7 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
         || (action?.type === 'grab' && Number.isInteger(action.target)) // (Zoo Adoption; the engine checks the animal and the distance)
         || action?.type === 'give' // (Zoo Adoption)
         || (action?.type === 'jump' && Number.isFinite(action.at)) // (Mountain Goats; the engine checks the time again)
-        || (action?.type === 'throw' && Number.isFinite(action.x) && Number.isFinite(action.z) && Number.isFinite(action.power)); // (Santa's Sack; the engine checks the values again)
+        || (action?.type === 'throw' && Number.isFinite(action.x) && Number.isFinite(action.z) && Number.isFinite(action.power)); // (Santa's Helpers; the engine checks the values again)
       if (!valid) return;
       const outcome = rooms.gameAction(player.id, action);
       if (!outcome) return;

@@ -114,15 +114,61 @@ function buildVine(o: Obstacle): BufferGeometry {
   return merged;
 }
 
+/** Writes the pole's tube for a frog at height `a` pushed `d` to the side (a straight pole is a=0, d=0). */
+function fillPole(pos: Float32Array, a: number, d: number) {
+  for (let i = 0; i <= SEGS; i++) {
+    const y = (i / SEGS) * POLE_LEN, { x, slope } = poleCurve(y, a, d), r = 0.27 - 0.11 * (y / POLE_LEN);
+    const ang = Math.atan(slope), nx = Math.cos(ang), ny = -Math.sin(ang);
+    for (let k = 0; k < SIDES; k++) {
+      const phi = (k / SIDES) * Math.PI * 2, c = Math.cos(phi) * r, s = Math.sin(phi) * r, o = (i * SIDES + k) * 3;
+      pos[o] = x + c * nx; pos[o + 1] = y + c * ny; pos[o + 2] = s;
+    }
+  }
+}
+/** Writes the rope that spirals up the pole, following its bend. */
+function fillRope(pos: Float32Array, a: number, d: number) {
+  for (let j = 0; j <= ROPE_PTS; j++) {
+    const t = j / ROPE_PTS, y = t * POLE_LEN, { x } = poleCurve(y, a, d), r = 0.27 - 0.11 * t + 0.045, ph = t * ROPE_TURNS * Math.PI * 2, cs = Math.cos(ph), sn = Math.sin(ph);
+    const cx = x + cs * r, cz = sn * r;
+    for (let k = 0; k < ROPE_SIDES; k++) {
+      const q = (k / ROPE_SIDES) * Math.PI * 2, ca = Math.cos(q) * ROPE_R, sa = Math.sin(q) * ROPE_R, o = (j * ROPE_SIDES + k) * 3;
+      pos[o] = cx + cs * ca; pos[o + 1] = y + sa; pos[o + 2] = cz + sn * ca; // (the little cross-section turns in the plane of "outwards" and "up")
+    }
+  }
+}
+const STILL_SWAY = 0.035; // how far (radians) a backdrop pole sways at its fullest
+
+/** The bendable parts of a pole: only the pole the camera follows has them (see `makeLive`). */
+interface LivePole {
+  geo: BufferGeometry; positions: Float32Array; mesh: Mesh; colorAttr: BufferAttribute; red: number;
+  rope: { geo: BufferGeometry; positions: Float32Array; mat: MeshStandardMaterial; mesh: Mesh }; ropeA: number; ropeD: number;
+  vines: { o: Obstacle; mesh: Mesh }[];
+  puffs: { sprite: Sprite; vx: number; vy: number; life: number }[]; emit: number;
+}
+/** The backdrop frog: ONE flat picture (a cartoon frog in the player's colour, clinging to a pole on its left), drawn once per colour. It stands in for the 3D frog on every pole that is not followed. */
+function makeFlatFrogTexture(color: string): CanvasTexture {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 160;
+  const g = c.getContext('2d')!;
+  const shade = new Color(color).multiplyScalar(0.62).getStyle(), belly = new Color(color).lerp(new Color('#ffffff'), 0.7).getStyle();
+  const ell = (x: number, y: number, rx: number, ry: number, fill: string) => { g.fillStyle = fill; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); g.fill(); };
+  g.strokeStyle = shade; g.lineWidth = 9; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(52, 70); g.lineTo(16, 62); g.moveTo(52, 118); g.lineTo(18, 138); g.moveTo(52, 84); g.lineTo(18, 92); g.stroke(); // arms and a leg reaching to the pole
+  ell(76, 112, 30, 22, color); // folded back leg
+  ell(64, 82, 34, 46, color); // body
+  ell(72, 90, 21, 32, belly); // belly
+  ell(68, 44, 33, 22, color); // head
+  for (const dx of [-14, 14]) { ell(68 + dx, 24, 10, 10, color); ell(68 + dx, 23, 7.5, 7.5, '#ffffff'); ell(68 + dx + 1.5, 24, 3.6, 3.6, '#15181f'); }
+  g.strokeStyle = '#15181f'; g.lineWidth = 3; g.beginPath(); g.arc(70, 46, 12, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke(); // smile
+  const t = new CanvasTexture(c); t.colorSpace = SRGBColorSpace; return t;
+}
+
 interface PoleActor {
   id: string; name: string; color: string;
-  group: Group; geo: BufferGeometry; positions: Float32Array; frog: Group; ring: Mesh; cap: Mesh; flag: Mesh; tag: Sprite;
+  group: Group; sway: Group; still: Group; frog: Group; flat: Sprite; ring: Mesh; cap: Mesh; flag: Mesh; tag: Sprite;
   angle: number; // the pole's place on the circle
+  live: LivePole | null; // null for a backdrop pole
   dispH: number; dispLean: number; dispSide: -1 | 1; swapStart: number; swapFrom: -1 | 1; pendingSide: -1 | 1 | null; pendingUntil: number;
   hopStart: number; localHopAt: number; seenClimbAt: number; seenSlipAt: number; initialised: boolean;
-  vines: { o: Obstacle; mesh: Mesh }[]; red: number; colorAttr: BufferAttribute;
-  rope: { geo: BufferGeometry; positions: Float32Array; mat: MeshStandardMaterial }; ropeA: number; ropeD: number;
-  puffs: { sprite: Sprite; vx: number; vy: number; life: number }[]; emit: number;
 }
 
 /**
@@ -160,6 +206,15 @@ export class FrogClimbScene {
   private camLook = new Vector3();
   private camReady = false;
   private squiggle: CanvasTexture;
+  private flatFrogs = new Map<string, CanvasTexture>(); // one picture per colour
+  private poleMat!: MeshStandardMaterial;
+  private poleIndex: number[] = [];
+  private ropeIndex: number[] = [];
+  private stillPoleGeo!: BufferGeometry; // the straight pole and rope every backdrop pole shares
+  private stillRopeGeo!: BufferGeometry;
+  private stillRopeMat!: MeshStandardMaterial;
+  private stillVines: BufferGeometry | null = null; // every vine on a straight pole, merged
+  private vineGeos: { o: Obstacle; geo: BufferGeometry }[] = []; // one shape per obstacle, shared by the followed pole's moving vines
   private clock = createRoundClock((sound, gain) => audio.playFlat(sound, gain));
   /** The start countdown's camera move, 0 (pulled far back) .. 1 (normal); set by the game screen from the server's clock. */
   introFactor: () => number = () => 1;
@@ -202,7 +257,7 @@ export class FrogClimbScene {
     const capGeo = new SphereGeometry(0.3, 8, 6), capMat = new MeshStandardMaterial({ color: '#f2c94c', roughness: 0.4, flatShading: true });
     const moundGeo = new CylinderGeometry(3.4, 4.6, 0.8, 10), moundMat = new MeshStandardMaterial({ color: '#86c46e', roughness: 1, flatShading: true });
     const flagGeo = new ConeGeometry(0.45, 1.6, 3); flagGeo.rotateZ(-Math.PI / 2); flagGeo.translate(0.8, 0, 0);
-    const poleMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.6, flatShading: false });
+    const poleMat = this.poleMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.6, flatShading: false });
     const indices: number[] = [];
     for (let i = 0; i < SEGS; i++) for (let k = 0; k < SIDES; k++) { const a = i * SIDES + k, b = i * SIDES + ((k + 1) % SIDES), c = a + SIDES, d = b + SIDES; indices.push(a, b, c, b, d, c); }
     const colors: number[] = [], redColors: number[] = [], wood = new Color('#8a5a33'), redWood = new Color('#d8352b'), tmp = new Color();
@@ -215,37 +270,40 @@ export class FrogClimbScene {
     }
     this.disposables.push(this.vineMat, ringGeo, ringMat, capGeo, capMat, moundGeo, moundMat, flagGeo, poleMat);
 
+    // the backdrop's stand-ins: ONE straight pole and ONE rope, built once and shared by every pole that is not followed (no per-frame work at all)
+    this.poleIndex = indices;
+    for (let j = 0; j < ROPE_PTS; j++) for (let k = 0; k < ROPE_SIDES; k++) { const a0 = j * ROPE_SIDES + k, b0 = j * ROPE_SIDES + ((k + 1) % ROPE_SIDES), c0 = a0 + ROPE_SIDES, d0 = b0 + ROPE_SIDES; this.ropeIndex.push(a0, b0, c0, b0, d0, c0); }
+    const sp = new Float32Array((SEGS + 1) * SIDES * 3); fillPole(sp, 0, 0);
+    this.stillPoleGeo = new BufferGeometry(); this.stillPoleGeo.setAttribute('position', new BufferAttribute(sp, 3)); this.stillPoleGeo.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
+    this.stillPoleGeo.setIndex(indices); this.stillPoleGeo.computeVertexNormals();
+    const rp = new Float32Array((ROPE_PTS + 1) * ROPE_SIDES * 3); fillRope(rp, 0, 0);
+    this.stillRopeGeo = new BufferGeometry(); this.stillRopeGeo.setAttribute('position', new BufferAttribute(rp, 3)); this.stillRopeGeo.setIndex(this.ropeIndex); this.stillRopeGeo.computeVertexNormals();
+    this.stillRopeMat = new MeshStandardMaterial({ color: '#efe1bd', roughness: 0.9, flatShading: true });
+    this.disposables.push(this.stillPoleGeo, this.stillRopeGeo, this.stillRopeMat);
+
     const n = styles.length, radius = Math.max(12, 4.2 * n);
     styles.forEach((s, i) => {
       const angle = (i / n) * Math.PI * 2 + Math.PI / 2; // (the first pole is nearest the bottom of an overview)
       const group = new Group();
       group.position.set(radius * Math.cos(angle), 0, radius * Math.sin(angle));
       group.rotation.y = Math.PI / 2 - angle; // (its local +x is screen-right for a camera standing outside the circle, looking in; local +z points at that camera)
-      const positions = new Float32Array((SEGS + 1) * SIDES * 3), geo = new BufferGeometry();
-      geo.setAttribute('position', new BufferAttribute(positions, 3)); // (shares the array, which bendPole rewrites every frame)
-      const colorAttr = new BufferAttribute(new Float32Array(colors), 3); // (each pole has its own colors: it reddens as it bends)
-      geo.setAttribute('color', colorAttr);
-      geo.setIndex(indices);
-      const pole = new Mesh(geo, poleMat); pole.frustumCulled = false; group.add(pole);
-      const ropePositions = new Float32Array((ROPE_PTS + 1) * ROPE_SIDES * 3), ropeGeo = new BufferGeometry(), ropeIdx: number[] = [];
-      ropeGeo.setAttribute('position', new BufferAttribute(ropePositions, 3));
-      for (let j = 0; j < ROPE_PTS; j++) for (let k = 0; k < ROPE_SIDES; k++) { const a0 = j * ROPE_SIDES + k, b0 = j * ROPE_SIDES + ((k + 1) % ROPE_SIDES), c0 = a0 + ROPE_SIDES, d0 = b0 + ROPE_SIDES; ropeIdx.push(a0, b0, c0, b0, d0, c0); }
-      ropeGeo.setIndex(ropeIdx);
-      const rope = { geo: ropeGeo, positions: ropePositions, mat: new MeshStandardMaterial({ color: '#efe1bd', roughness: 0.9, flatShading: true }) };
-      const ropeMesh = new Mesh(ropeGeo, rope.mat); ropeMesh.frustumCulled = false; group.add(ropeMesh);
+      const sway = new Group(); group.add(sway); // (the backdrop poles sway a little as one piece; the followed pole bends for real and stands still)
+      const still = new Group(); sway.add(still); // (the backdrop stand-in: a ready-made straight pole and rope, shared by every pole, plus its vines)
+      const stillPole = new Mesh(this.stillPoleGeo, poleMat); stillPole.frustumCulled = false; still.add(stillPole);
+      const stillRope = new Mesh(this.stillRopeGeo, this.stillRopeMat); stillRope.frustumCulled = false; still.add(stillRope);
       const mound = new Mesh(moundGeo, moundMat); mound.position.y = -0.1; group.add(mound);
-      const ring = new Mesh(ringGeo, ringMat); ring.rotation.x = Math.PI / 2; group.add(ring);
-      const cap = new Mesh(capGeo, capMat); group.add(cap);
-      const flag = new Mesh(flagGeo, new MeshStandardMaterial({ color: s.color, roughness: 0.6, flatShading: true, side: 2 })); group.add(flag);
-      const frog = buildFrog(s.color); group.add(frog);
-      const puffs = Array.from({ length: PUFF_MAX }, () => {
-        const sprite = new Sprite(new SpriteMaterial({ map: this.squiggle, transparent: true, depthWrite: false, opacity: 0 }));
-        sprite.visible = false; group.add(sprite);
-        return { sprite, vx: 0, vy: 0, life: 0 };
-      });
+      const ring = new Mesh(ringGeo, ringMat); ring.rotation.x = Math.PI / 2; sway.add(ring);
+      const cap = new Mesh(capGeo, capMat); sway.add(cap);
+      const flag = new Mesh(flagGeo, new MeshStandardMaterial({ color: s.color, roughness: 0.6, flatShading: true, side: 2 })); sway.add(flag);
+      const frog = buildFrog(s.color); frog.visible = false; sway.add(frog); // (the 3D frog is only for the followed pole)
+      let flatTex = this.flatFrogs.get(s.color);
+      if (!flatTex) { flatTex = makeFlatFrogTexture(s.color); this.flatFrogs.set(s.color, flatTex); }
+      const flat = new Sprite(new SpriteMaterial({ map: flatTex, transparent: true })); sway.add(flat); // (the backdrop frog: a flat picture)
       const tag = createNameTag(s.name, s.color); this.tagScene.add(tag);
-      this.poles.set(s.id, { id: s.id, name: s.name, color: s.color, group, geo, positions, frog, ring, cap, flag, tag, angle,
-        dispH: 0, dispLean: 0, dispSide: 1, swapStart: -1e9, swapFrom: 1, pendingSide: null, pendingUntil: 0, hopStart: -1e9, localHopAt: -1e9, seenClimbAt: 0, seenSlipAt: 0, initialised: false, vines: [], red: -1, colorAttr, puffs, emit: 0, rope, ropeA: NaN, ropeD: NaN });
+      const actor: PoleActor = { id: s.id, name: s.name, color: s.color, group, sway, still, frog, flat, ring, cap, flag, tag, angle, live: null,
+        dispH: 0, dispLean: 0, dispSide: 1, swapStart: -1e9, swapFrom: 1, pendingSide: null, pendingUntil: 0, hopStart: -1e9, localHopAt: -1e9, seenClimbAt: 0, seenSlipAt: 0, initialised: false };
+      this.setStraight(actor);
+      this.poles.set(s.id, actor);
     });
     this.baseColors = new Float32Array(colors); this.redColors = new Float32Array(redColors);
     this.assignLayers();
@@ -274,16 +332,20 @@ export class FrogClimbScene {
         else if (nowPerf < p.pendingUntil) continue; // (not yet: keep the side you chose)
         else p.pendingSide = null;
       }
-      if (pv.side !== p.dispSide) { p.swapFrom = p.dispSide; p.dispSide = pv.side; p.swapStart = nowPerf; if (id === this.followId) audio.playFlat(leafDash, 0.4); }
+      if (p.live && pv.side !== p.dispSide) { p.swapFrom = p.dispSide; p.dispSide = pv.side; p.swapStart = nowPerf; if (id === this.followId) audio.playFlat(leafDash, 0.4); }
     }
   }
-  /** Builds every pole's thorny vines once, from the round's seed (they are the same on every pole). */
+  /** Builds the thorny vines once, from the round's seed: one shape per obstacle (shared by every pole), and for the backdrop poles all of them merged into one mesh in their places on a straight pole. */
   private ensureVines(seed: number) {
     if (this.vineSeed === seed) return;
     this.vineSeed = seed;
-    const list = obstaclesFor(seed);
-    for (const p of this.poles.values()) for (const o of list) {
-      const mesh = new Mesh(buildVine(o), this.vineMat); mesh.frustumCulled = false; p.group.add(mesh); p.vines.push({ o, mesh });
+    this.vineGeos = obstaclesFor(seed).map((o) => ({ o, geo: buildVine(o) }));
+    const parts = this.vineGeos.map(({ o, geo }) => { const g = geo.clone(); g.translate(0, worldY((o.y0 + o.y1) / 2), 0); return g; });
+    this.stillVines = mergeGeometries(parts)!;
+    for (const g of parts) g.dispose();
+    for (const p of this.poles.values()) {
+      const m = new Mesh(this.stillVines, this.vineMat); m.frustumCulled = false; p.still.add(m);
+      if (p.live) for (const { o, geo } of this.vineGeos) { const lm = new Mesh(geo, this.vineMat); lm.frustumCulled = false; p.group.add(lm); p.live.vines.push({ o, mesh: lm }); }
     }
   }
   /** Whose pole the camera follows: yours, the followed player's, or the winner's. null (a draw) pulls back to look at the whole circle. */
@@ -321,24 +383,24 @@ export class FrogClimbScene {
   }
 
   /** The more a pole bends, the redder it turns (nothing until it is leaning a little, fully red at the limit). */
-  private redden(p: PoleActor) {
-    const t = Math.round(smooth((Math.abs(p.dispLean) - 0.25) / 0.7) * 50) / 50;
-    if (t === p.red) return;
-    p.red = t;
-    const arr = p.colorAttr.array as Float32Array;
+  private redden(L: LivePole, lean: number) {
+    const t = Math.round(smooth((Math.abs(lean) - 0.25) / 0.7) * 50) / 50;
+    if (t === L.red) return;
+    L.red = t;
+    const arr = L.colorAttr.array as Float32Array;
     for (let i = 0; i < arr.length; i++) arr[i] = this.baseColors[i] + (this.redColors[i] - this.baseColors[i]) * t;
-    p.colorAttr.needsUpdate = true;
-    p.rope.mat.color.set('#efe1bd').lerp(new Color('#f6aa9c'), t);
+    L.colorAttr.needsUpdate = true;
+    L.rope.mat.color.set('#efe1bd').lerp(new Color('#f6aa9c'), t);
   }
 
   /** The tremble: while a pole is straining, wavy lines fly off it around the frog (more and more of them as it nears the limit). */
-  private puff(p: PoleActor, a: number, d: number, dt: number) {
-    const stress = bendStress(p.dispLean);
-    p.emit += stress * PUFF_RATE * dt;
-    for (const q of p.puffs) {
+  private puff(L: LivePole, lean: number, a: number, d: number, dt: number) {
+    const stress = bendStress(lean);
+    L.emit += stress * PUFF_RATE * dt;
+    for (const q of L.puffs) {
       if (q.life <= 0) {
-        if (p.emit < 1) continue;
-        p.emit -= 1;
+        if (L.emit < 1) continue;
+        L.emit -= 1;
         const side = Math.random() < 0.5 ? -1 : 1, y = Math.max(1, a + (Math.random() - 0.35) * 8), c = poleCurve(y, a, d);
         q.sprite.position.set(c.x + side * 0.4, y, 0.45); q.vx = side * (2 + Math.random() * 2.5); q.vy = 0.4 + Math.random() * 1.8;
         q.sprite.material.rotation = (Math.random() - 0.5) * 1.2 + (side < 0 ? Math.PI : 0); // (pointing away from the pole, tilted a little)
@@ -354,36 +416,54 @@ export class FrogClimbScene {
     }
   }
 
-  /** Reshapes one pole to the bend its frog gives it. */
-  private bendPole(p: PoleActor, a: number, d: number) {
-    const pos = p.positions;
-    for (let i = 0; i <= SEGS; i++) {
-      const y = (i / SEGS) * POLE_LEN, { x, slope } = poleCurve(y, a, d), r = 0.27 - 0.11 * (y / POLE_LEN);
-      const ang = Math.atan(slope), nx = Math.cos(ang), ny = -Math.sin(ang);
-      for (let k = 0; k < SIDES; k++) {
-        const phi = (k / SIDES) * Math.PI * 2, c = Math.cos(phi) * r, s = Math.sin(phi) * r, o = (i * SIDES + k) * 3;
-        pos[o] = x + c * nx; pos[o + 1] = y + c * ny; pos[o + 2] = s;
-      }
-    }
-    const attr = p.geo.getAttribute('position'); attr.needsUpdate = true;
-    p.geo.computeVertexNormals();
-    this.bendRope(p, a, d);
+  /** Reshapes the followed pole to the bend its frog gives it. */
+  private bendPole(L: LivePole, a: number, d: number) {
+    fillPole(L.positions, a, d);
+    L.geo.getAttribute('position').needsUpdate = true;
+    L.geo.computeVertexNormals();
+    // the rope that spirals up the pole follows its bend (only rebuilt when the pole's shape has changed)
+    if (Math.abs(L.ropeA - a) < 1e-4 && Math.abs(L.ropeD - d) < 1e-4) return;
+    L.ropeA = a; L.ropeD = d;
+    fillRope(L.rope.positions, a, d);
+    L.rope.geo.getAttribute('position').needsUpdate = true;
+    L.rope.geo.computeVertexNormals();
   }
-  /** The rope that spirals up the pole follows its bend (only rebuilt when the pole's shape has changed). */
-  private bendRope(p: PoleActor, a: number, d: number) {
-    if (Math.abs(p.ropeA - a) < 1e-4 && Math.abs(p.ropeD - d) < 1e-4) return;
-    p.ropeA = a; p.ropeD = d;
-    const pos = p.rope.positions;
-    for (let j = 0; j <= ROPE_PTS; j++) {
-      const t = j / ROPE_PTS, y = t * POLE_LEN, { x } = poleCurve(y, a, d), r = 0.27 - 0.11 * t + 0.045, ph = t * ROPE_TURNS * Math.PI * 2, cs = Math.cos(ph), sn = Math.sin(ph);
-      const cx = x + cs * r, cz = sn * r;
-      for (let k = 0; k < ROPE_SIDES; k++) {
-        const q = (k / ROPE_SIDES) * Math.PI * 2, ca = Math.cos(q) * ROPE_R, sa = Math.sin(q) * ROPE_R, o = (j * ROPE_SIDES + k) * 3;
-        pos[o] = cx + cs * ca; pos[o + 1] = y + sa; pos[o + 2] = cz + sn * ca; // (the little cross-section turns in the plane of "outwards" and "up")
-      }
-    }
-    p.rope.geo.getAttribute('position').needsUpdate = true;
-    p.rope.geo.computeVertexNormals();
+
+  /** Gives a pole the real, bendable parts (its own pole, rope, tremble lines and moving vines) and hides its backdrop stand-in. Only the followed pole has them. */
+  private makeLive(p: PoleActor, pv: FrogPlayerView) {
+    const positions = new Float32Array((SEGS + 1) * SIDES * 3), geo = new BufferGeometry();
+    geo.setAttribute('position', new BufferAttribute(positions, 3)); // (shares the array, which fillPole rewrites every frame)
+    const colorAttr = new BufferAttribute(new Float32Array(this.baseColors), 3); // (it has its own colors: it reddens as it bends)
+    geo.setAttribute('color', colorAttr); geo.setIndex(this.poleIndex);
+    const mesh = new Mesh(geo, this.poleMat); mesh.frustumCulled = false; p.group.add(mesh);
+    const ropePositions = new Float32Array((ROPE_PTS + 1) * ROPE_SIDES * 3), ropeGeo = new BufferGeometry();
+    ropeGeo.setAttribute('position', new BufferAttribute(ropePositions, 3)); ropeGeo.setIndex(this.ropeIndex);
+    const ropeMat = new MeshStandardMaterial({ color: '#efe1bd', roughness: 0.9, flatShading: true });
+    const ropeMesh = new Mesh(ropeGeo, ropeMat); ropeMesh.frustumCulled = false; p.group.add(ropeMesh);
+    const puffs = Array.from({ length: PUFF_MAX }, () => {
+      const sprite = new Sprite(new SpriteMaterial({ map: this.squiggle, transparent: true, depthWrite: false, opacity: 0 }));
+      sprite.visible = false; p.group.add(sprite);
+      return { sprite, vx: 0, vy: 0, life: 0 };
+    });
+    const live: LivePole = { geo, positions, mesh, colorAttr, red: -1, rope: { geo: ropeGeo, positions: ropePositions, mat: ropeMat, mesh: ropeMesh }, ropeA: NaN, ropeD: NaN, vines: [], puffs, emit: 0 };
+    for (const { o, geo: vg } of this.vineGeos) { const m = new Mesh(vg, this.vineMat); m.frustumCulled = false; p.group.add(m); live.vines.push({ o, mesh: m }); }
+    p.live = live; p.still.visible = false; p.sway.rotation.z = 0; p.frog.visible = true; p.flat.visible = false;
+    p.dispLean = pv.lean; p.dispSide = pv.side; p.swapFrom = pv.side; p.swapStart = -1e9; p.pendingSide = null;
+  }
+  /** Takes the real parts away again (the camera moved to another pole): back to the backdrop stand-in. */
+  private dropLive(p: PoleActor) {
+    const L = p.live; if (!L) return;
+    p.group.remove(L.mesh, L.rope.mesh);
+    for (const v of L.vines) p.group.remove(v.mesh);
+    for (const q of L.puffs) { p.group.remove(q.sprite); q.sprite.material.dispose(); }
+    L.geo.dispose(); L.rope.geo.dispose(); L.rope.mat.dispose();
+    p.live = null; p.still.visible = true; p.frog.visible = false; p.flat.visible = true; this.setStraight(p);
+  }
+  /** The ring, cap and pennant of a straight pole. */
+  private setStraight(p: PoleActor) {
+    p.ring.position.set(0, POLE_WORLD_HEIGHT, 0); p.ring.rotation.set(Math.PI / 2, 0, 0);
+    p.cap.position.set(0, POLE_LEN + 0.15, 0);
+    p.flag.position.set(0, POLE_LEN - 1.1, 0);
   }
 
   private frame = (t: number) => {
@@ -400,36 +480,52 @@ export class FrogClimbScene {
       const pv: FrogPlayerView | undefined = v.players[p.id];
       if (!pv) { p.group.visible = false; p.tag.visible = false; continue; }
       p.group.visible = true;
+      const wantLive = p.id === this.followId; // only the followed pole is the real thing (bends, vines that move, tremble); every other one is the cheap backdrop
+      if (wantLive && !p.live) this.makeLive(p, pv); else if (!wantLive && p.live) this.dropLive(p);
       p.dispH += (pv.h - p.dispH) * (1 - Math.exp(-(pv.h >= p.dispH ? 16 : 7) * dt)); // (hops up quickly; a slip slides down where you can see it)
-      p.dispLean += (pv.lean - p.dispLean) * (1 - Math.exp(-14 * dt));
-      const a = worldY(p.dispH), d = frogDeflection(p.dispH, p.dispLean);
-      this.bendPole(p, a, d);
-      this.redden(p);
-      this.puff(p, a, d, dt);
-
-      // the frog: on its side of the pole, hopping up, or scrambling round the front of the pole to the other side
-      const swapU = clamp((tPerf - p.swapStart) / SWAP_COOLDOWN_MS, 0, 1), e = smooth(swapU);
-      const from = p.swapFrom === 1 ? 0 : Math.PI, to = p.dispSide === 1 ? 0 : Math.PI, ang = swapU < 1 ? from + (to - from) * e : to;
-      const cosA = Math.cos(ang), sinA = Math.sin(ang);
-      const { x, slope } = poleCurve(a, a, d), tilt = Math.atan(slope), nx = Math.cos(tilt), ny = -Math.sin(tilt);
-      const hopU = clamp((tPerf - p.hopStart) / 260, 0, 1), hop = Math.sin(Math.PI * hopU) * 0.8 + (swapU < 1 ? Math.sin(Math.PI * swapU) * 0.9 : 0);
+      const a = worldY(p.dispH);
+      const hopU = clamp((tPerf - p.hopStart) / 260, 0, 1);
       const lift = 0.55 * Math.max(0, 1 - a / 2.5); // (at the bottom the frog stands on top of the grassy base, not in it; the lift fades away within the first couple of hops)
-      p.frog.position.set(x + FROG_OFF * cosA * nx, a + 0.75 + lift + FROG_OFF * cosA * ny + hop, FROG_OFF * sinA * 0.9);
-      p.frog.rotation.set(0, 0, -tilt);
       const squash = 1 + 0.12 * Math.sin(Math.PI * hopU);
-      p.frog.scale.set((cosA >= 0 ? 1 : -1) * 1.1 / squash, 1.1 * squash, 1.1);
+      const live = p.live;
+      if (live) {
+        p.dispLean += (pv.lean - p.dispLean) * (1 - Math.exp(-14 * dt));
+        const d = frogDeflection(p.dispH, p.dispLean);
+        this.bendPole(live, a, d);
+        this.redden(live, p.dispLean);
+        this.puff(live, p.dispLean, a, d, dt);
 
-      // the vines ride on the bending pole
-      for (const { o, mesh } of p.vines) {
-        const yc = worldY((o.y0 + o.y1) / 2), c = poleCurve(yc, a, d);
-        mesh.position.set(c.x, yc, 0); mesh.rotation.z = -Math.atan(c.slope);
+        // the frog: on its side of the pole, hopping up, or scrambling round the front of the pole to the other side
+        const swapU = clamp((tPerf - p.swapStart) / SWAP_COOLDOWN_MS, 0, 1), e = smooth(swapU);
+        const from = p.swapFrom === 1 ? 0 : Math.PI, to = p.dispSide === 1 ? 0 : Math.PI, ang = swapU < 1 ? from + (to - from) * e : to;
+        const cosA = Math.cos(ang), sinA = Math.sin(ang);
+        const { x, slope } = poleCurve(a, a, d), tilt = Math.atan(slope), nx = Math.cos(tilt), ny = -Math.sin(tilt);
+        const hop = Math.sin(Math.PI * hopU) * 0.8 + (swapU < 1 ? Math.sin(Math.PI * swapU) * 0.9 : 0);
+        p.frog.position.set(x + FROG_OFF * cosA * nx, a + 0.75 + lift + FROG_OFF * cosA * ny + hop, FROG_OFF * sinA * 0.9);
+        p.frog.rotation.set(0, 0, -tilt);
+        p.frog.scale.set((cosA >= 0 ? 1 : -1) * 1.1 / squash, 1.1 * squash, 1.1);
+
+        // the vines ride on the bending pole
+        for (const { o, mesh } of live.vines) {
+          const yc = worldY((o.y0 + o.y1) / 2), c = poleCurve(yc, a, d);
+          mesh.position.set(c.x, yc, 0); mesh.rotation.z = -Math.atan(c.slope);
+        }
+
+        // the finish ring, the pennant and the cap at the top follow the pole's tip
+        const ringAt = poleCurve(POLE_WORLD_HEIGHT, a, d), tipAt = poleCurve(POLE_LEN, a, d);
+        p.ring.position.set(ringAt.x, POLE_WORLD_HEIGHT, 0); p.ring.rotation.set(Math.PI / 2, 0, -Math.atan(ringAt.slope));
+        p.cap.position.set(tipAt.x, POLE_LEN + 0.15, 0);
+        p.flag.position.set(tipAt.x, POLE_LEN - 1.1, 0);
+      } else {
+        // THE BACKDROP POLE: no bending, no sides, no obstacles to track. Only the height is real (the server's `h`, eased); the pole is a ready-made straight one that sways as a whole,
+        // and the frog hops up it on the right-hand side. It costs a handful of multiplications a frame.
+        p.sway.rotation.z = STILL_SWAY * Math.sin(tPerf / 1100 + p.angle * 3.1) * (0.35 + 0.65 * (a / POLE_WORLD_HEIGHT));
+        const fy = a + 0.75 + lift + Math.sin(Math.PI * hopU) * 0.8;
+        p.frog.position.set(FROG_OFF, fy, 0); // (the hidden 3D frog still marks the spot: the name tag follows it)
+        p.flat.position.set(FROG_OFF, fy + 0.25, 0.45); // (in front of the pole)
+        p.flat.scale.set(2 / squash, 2.5 * squash, 1);
       }
-
-      // the finish ring, the pennant and the cap at the top follow the pole's tip
-      const ringAt = poleCurve(POLE_WORLD_HEIGHT, a, d), tipAt = poleCurve(POLE_LEN, a, d);
-      p.ring.position.set(ringAt.x, POLE_WORLD_HEIGHT, 0); p.ring.rotation.set(Math.PI / 2, 0, -Math.atan(ringAt.slope));
-      p.cap.position.set(tipAt.x, POLE_LEN + 0.15, 0);
-      p.flag.position.set(tipAt.x, POLE_LEN - 1.1, 0); p.flag.rotation.z = Math.sin(tPerf / 260 + p.angle) * 0.12;
+      p.flag.rotation.z = Math.sin(tPerf / 260 + p.angle) * 0.12;
     }
     this.updateCamera(v, follow, dt);
     this.updateTags(follow);
@@ -464,7 +560,7 @@ export class FrogClimbScene {
       p.tag.visible = p.group.visible && this.showNames;
       if (!p.tag.visible) continue;
       world.copy(p.frog.position); world.y += 1.9;
-      p.group.localToWorld(world);
+      p.sway.localToWorld(world);
       p.tag.position.copy(world);
       const dist = Math.max(1, world.distanceTo(this.camera.position)), h = dist * k * (p === follow ? 1 : 0.85);
       p.tag.scale.set(h * 4, h, 1);
@@ -489,14 +585,15 @@ export class FrogClimbScene {
     cancelAnimationFrame(this.rafId);
     this.resizeObserver.disconnect();
     for (const p of this.poles.values()) {
-      p.geo.dispose();
+      this.dropLive(p);
       p.frog.traverse((c) => { if (c instanceof Mesh) { c.geometry.dispose(); (c.material as MeshStandardMaterial).dispose(); } });
       (p.flag.material as MeshStandardMaterial).dispose();
-      for (const v of p.vines) v.mesh.geometry.dispose();
-      for (const q of p.puffs) q.sprite.material.dispose();
-      p.rope.geo.dispose(); p.rope.mat.dispose();
+      p.flat.material.dispose();
       disposeNameTag(p.tag);
     }
+    for (const t of this.flatFrogs.values()) t.dispose();
+    for (const v of this.vineGeos) v.geo.dispose();
+    this.stillVines?.dispose();
     for (const d of this.disposables) d.dispose();
     this.renderer.domElement.remove();
   }

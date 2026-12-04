@@ -11,7 +11,9 @@ import {
 import type { BufferGeometry } from 'three';
 import { audio } from '../../audio/spatialAudio';
 import { createRoundClock } from '../../audio/roundClock';
-import { cannonBoom, hitReceived, readyClang, reloadChain, seaSplash, shipHit, whaleBlocked, whaleRumble, whaleSplash, whaleSpout, wickBurn, wickLight } from '../../audio/pirateSounds';
+import type { SoundFn } from '../../audio/snowSounds';
+import { WHALE_CUES, type WhaleSoundId } from './whaleSoundCues';
+import { cannonBoom, hitReceived, readyClang, reloadChain, seaSplash, shipHit, thunder, whaleBlocked, whaleAppears, whaleRumble, whaleSplash, whaleSpout, wickBurn, wickLight } from '../../audio/pirateSounds';
 import { createNameTag, disposeNameTag } from '../labelTexture';
 import { SparkSystem } from '../taprace/sparks';
 import {
@@ -29,6 +31,14 @@ const TEAM_COLOR: Record<TeamId, string> = { yellow: '#ffd23d', purple: '#8e44ad
 const CAM_FOLLOW_YAW = 0.7; // the view turns this much of the way with the cannon (the barrel then moves across the view)
 const CAM_FOLLOW_PITCH = 0.45;
 const BALL_POOL = 24;
+// How far each kind of sound carries (see `playAt`): `ref` full volume inside, `rolloff` how fast it fades beyond, `floor` the least it ever fades to.
+const EAR = {
+  cannon: { ref: 10, rolloff: 0.6, floor: 0.2 }, // carries about twice as far as it did (the other ship's guns, 65 to 130 units off, are twice as loud): still faint beside your own and your crew's
+  hit: { ref: 14, rolloff: 0.5, floor: 0.2 }, // a ball landing on a ship: close on your ship, far on the enemy's
+  splash: { ref: 10, rolloff: 0.7, floor: 0.08 },
+  whale: { ref: 25, rolloff: 0.35, floor: 0.6 }, // huge: heard clearly from either ship (its sounds are also twice as loud as they were)
+  wick: { ref: 3, rolloff: 1.2, floor: 0 },
+};
 const BREACH = breachEvents(WHALE_TUNING); // (the moments of the big breach: the splash sound lands on `enter`)
 const MUZZLE_SPARK_SHARE = 0.85; // the sparks of a cannon firing: 15% fewer than before
 const BLAST_SCALE = 1.8; // (the sparks are 40% more and 50% bigger) // the flash, flame and sparks of a cannon firing: 80% more than at first. There is no muzzle smoke any more (the ball's own trail of smoke stays)
@@ -285,15 +295,18 @@ export class PirateScene {
     pos.needsUpdate = true;
   }
   /** A flash of lightning on cue (the whale's splash): one bright flash and a quick second flicker. Only a picture, there is no bolt. */
+  /** The thunder that goes with a flash: it starts at once (a few hundredths of a second after it, so it lands with the flash), the same in both ears (the sky has no one place). */
+  private thunderClap(delaySeconds: number) { audio.playFlat(thunder, 0.9, delaySeconds); }
   private strike() {
     this.flash = 1.3;
+    this.thunderClap(0.04);
     this.nextFlashAt = Math.max(this.nextFlashAt, 4); // (no random flash right on top of it)
     setTimeout(() => { this.flash = Math.max(this.flash, 0.9); }, 130);
   }
   /** The odd flash of lightning (now and then, twice in a flicker): the sky and the light jump bright for a moment. Only a picture. */
   private updateLightning(dt: number) {
     this.nextFlashAt -= dt;
-    if (this.nextFlashAt <= 0) { this.flash = 1; this.nextFlashAt = 7 + Math.random() * 9; if (Math.random() < 0.5) setTimeout(() => { this.flash = Math.max(this.flash, 0.7); }, 140); }
+    if (this.nextFlashAt <= 0) { this.flash = 1; this.thunderClap(0.04); this.nextFlashAt = 7 + Math.random() * 9; if (Math.random() < 0.5) setTimeout(() => { this.flash = Math.max(this.flash, 0.7); }, 140); }
     this.flash = Math.max(0, this.flash - dt * 5);
     this.skyUniforms.uFlash.value = this.flash * 0.7;
     this.hemi.intensity = 1.05 + this.flash * 1.6;
@@ -640,7 +653,7 @@ export class PirateScene {
           c.spark.scale.setScalar(0.25 + 0.09 * Math.sin(this.time * 40 + c.slot) + 0.03 * Math.random());
           const w = c.pivot.localToWorld(tip.clone());
           this.throwSparks(w, 0, 1.6, 1 + Math.random() * 0.4); // sparks fly off the burning end, all fiery orange
-          if (c.litAt !== p.wickAt) { c.litAt = p.wickAt; if (now - p.wickAt! < 400) { audio.playFlat(wickLight, id === this.selfId ? 0.5 : 0.18); if (id === this.eyeId) audio.playFlat(wickBurn, 0.35); } }
+          if (c.litAt !== p.wickAt) { c.litAt = p.wickAt; if (now - p.wickAt! < 400) { this.playAt(wickLight, w, { gain: 0.5, ...EAR.wick }); if (id === this.eyeId) audio.playFlat(wickBurn, 0.35); } }
         } else {
           c.spark.visible = false;
           c.cord.visible = now >= p.readyAt; // used up while reloading, a fresh one when ready
@@ -655,23 +668,22 @@ export class PirateScene {
   private updateWhale(view: PirateBroadsideView, t: number) {
     const visit = this.whaleEnabled ? whaleVisitAt(view.whale, t) : null;
     if (!visit) { this.whale.hide(); return; }
-    this.whaleSounds(visit.kind, visit.t);
     const shake = this.whale.update(visit.kind, visit.t, WHALE_TUNING, this.camera, this.renderer.domElement.height);
+    this.whaleSounds(visit.kind, visit.t); // (after the whale has moved, so its sounds start from where it is)
     this.shake = Math.max(this.shake, shake);
   }
 
   /** The whale's sounds, each played once as its moment arrives (never for someone who joins late: a moment more than a second old is skipped). */
   private whaleSounds(kind: 'peek' | 'blow' | 'breach', t: number) {
-    const once = (key: string, at: number, play: () => void) => {
-      if (t < at || t > at + 1 || this.whaleHeard.has(key)) return;
+    const sounds: Record<WhaleSoundId, SoundFn> = { rumble: whaleRumble, appears: whaleAppears, spout: whaleSpout, splash: whaleSplash };
+    for (const cue of WHALE_CUES[kind]) {
+      const key = kind + ':' + cue.sound; // (a sound plays once per visit; the cues are set on the whale sound timing page, see whaleSoundCues.ts)
+      if (!cue.on || t < cue.at || t > cue.at + 1 || this.whaleHeard.has(key)) continue;
       this.whaleHeard.add(key);
-      play();
-    };
-    if (kind === 'blow') once('spout', WHALE_TUNING.blowSeconds * WHALE_TUNING.blowAt, () => audio.playFlat(whaleSpout, 0.5));
-    if (kind === 'breach') {
-      once('rumble', 0, () => audio.playFlat(whaleRumble, 0.7, 0.4)); // (builds with the growing screen shake)
-      once('splash', BREACH.enter, () => { audio.playFlat(whaleSplash, 0.8); this.strike(); }); // (the splash is the moment of impact: a flash of lightning goes with it)
+      this.playAt(sounds[cue.sound], this.whale.group.position, { gain: cue.gain, ...EAR.whale }); // (it comes from the whale, where it is at that moment)
     }
+    // The lightning is tied to the moment of impact itself (the whale coming back down), not to the splash sound's cue, so moving or switching off that sound never moves the flash.
+    if (kind === 'breach' && t >= BREACH.enter && t <= BREACH.enter + 1 && !this.whaleHeard.has('breach:strike')) { this.whaleHeard.add('breach:strike'); this.strike(); }
   }
 
   // ---------- the merchant ships ----------
@@ -744,7 +756,7 @@ export class PirateScene {
         if (now - st.sunkAt < 1500) { // (not for someone who joins later)
           const at = new Vector3(pose.x, 1, pose.z);
           this.splash(at); this.hitBurst(at.clone().setY(4), st.byWhale ? 0 : 3.5); // (a ship the whale sank breaks up in spray; one the crews sank splinters)
-          if (!st.byWhale) audio.playFlat(whaleSplash, 0.4, 0, 0.5);
+          if (!st.byWhale) this.playAt(whaleSplash, at, { gain: 0.5, ...EAR.splash, strength: 0.5 });
           if (!st.byWhale) {
           const points = NPC_KINDS[n.kind].points;
           a.tag = createNameTag(`+${points}`, TEAM_COLOR[team]);
@@ -806,12 +818,24 @@ export class PirateScene {
     this.shake *= Math.exp(-5 * dt);
   }
 
+  /**
+   * WHERE A SOUND COMES FROM. The listener is the camera (the cannon you are on), looking the way it looks: a sound is quieter the further its SOURCE is from the camera (`(ref / distance) ^ rolloff`,
+   * never below `floor`, and full inside `ref`) and sits in the ear on its side. A cannon you fire is a couple of units away (full), the other ship's is far (faint), a ball landing on your own ship is close
+   * (loud) and one landing on the enemy's is far (softer); the whale is far from both ships but has a high floor, so it is clearly heard from either ship and still comes from its direction.
+   */
+  private playAt(sound: SoundFn, source: Vector3, o: { gain: number; ref: number; rolloff: number; floor: number; delay?: number; strength?: number }) {
+    const to = source.clone().sub(this.camera.position), d = to.length();
+    const level = Math.max(o.floor, d <= o.ref ? 1 : Math.pow(o.ref / d, o.rolloff));
+    const right = new Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
+    const pan = d < 1 ? 0 : MathUtils.clamp(to.divideScalar(d).dot(right) * 1.1, -0.85, 0.85);
+    audio.playPanned(sound, o.gain * level, pan, o.delay ?? 0, o.strength ?? 1);
+  }
   private fireEffects(s: PirateShotView, c: CannonVis | undefined, myTeam: TeamId | null) {
     const at = v3(s.p0);
     const dir = new Vector3(s.v0[0], s.v0[1], s.v0[2]).normalize();
     this.muzzleBlast(at, dir);
     const mine = s.owner === this.eyeId;
-    audio.playFlat(cannonBoom, mine ? 0.9 : s.team === myTeam ? 0.55 : 0.4, 0, mine ? 1 : s.team === myTeam ? 0.6 : 0.4);
+    this.playAt(cannonBoom, at, { gain: 0.9, ...EAR.cannon }); // (from the muzzle: yours is right here, the crew's a little way off, the other ship's far away)
     if (mine) {
       this.shake = Math.max(this.shake, SHAKE_FIRE); // (only your own cannon shakes your screen)
       audio.playFlat(reloadChain, 0.5, 0.5); // the reload starts once the boom has died down...
@@ -823,7 +847,7 @@ export class PirateScene {
   private landEffects(s: PirateShotView, myTeam: TeamId | null) {
     if (s.hit && s.hitLocal && s.npc !== null) { // a merchant ship in the shooter's lane
       const actor = this.npcActors.get(`${s.team}:${s.npc}`);
-      if (actor) { actor.group.updateMatrixWorld(true); const at = actor.group.localToWorld(v3(s.hitLocal)); this.hitBurst(at, 2.6); this.addHole(actor.group, actor.hull, actor.holes, at, s, s.hitLocal[1]); audio.playFlat(shipHit, 0.5, 0, 0.6); }
+      if (actor) { actor.group.updateMatrixWorld(true); const at = actor.group.localToWorld(v3(s.hitLocal)); this.hitBurst(at, 2.6); this.addHole(actor.group, actor.hull, actor.holes, at, s, s.hitLocal[1]); this.playAt(shipHit, at, { gain: 0.8, ...EAR.hit }); }
     } else if (s.hit && s.hitLocal) {
       const enemy = this.ships[enemyOf(s.team)];
       enemy.group.updateMatrixWorld(true);
@@ -831,14 +855,14 @@ export class PirateScene {
       this.hitBurst(at, 2.6);
       this.addHole(enemy.group, enemy.hull, enemy.holes, at, s, s.hitLocal[1]);
       const onMyShip = myTeam !== null && enemyOf(s.team) === myTeam;
-      audio.playFlat(onMyShip ? hitReceived : shipHit, onMyShip ? 0.9 : 0.55, 0, onMyShip ? 1 : 0.6); // (a ball hitting your own ship has its own, more dramatic sound)
+      this.playAt(onMyShip ? hitReceived : shipHit, at, { gain: onMyShip ? 1 : 0.9, ...EAR.hit }); // (a ball landing on your own ship has its own, more dramatic sound; both come from where the ball landed)
       if (onMyShip) this.shake = Math.max(this.shake, SHAKE_HIT_RECEIVED); // (a hit on your ship: half the shake of firing your own cannon)
     } else if (s.blocked) { // it struck the leaping whale: a burst of spray where it hit
       this.hitBurst(v3(s.blocked), 0); // (the whale: spray and smoke only, no wood)
-      audio.playFlat(whaleBlocked, 0.5, 0, 0.6);
+      this.playAt(whaleBlocked, v3(s.blocked), { gain: 1.2, ...EAR.whale });
     } else if (s.splash) {
       this.splash(v3(s.splash));
-      audio.playFlat(seaSplash, 0.4, 0, 0.5);
+      this.playAt(seaSplash, v3(s.splash), { gain: 0.6, ...EAR.splash });
     }
   }
 

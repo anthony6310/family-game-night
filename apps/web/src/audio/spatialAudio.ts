@@ -26,6 +26,8 @@ export interface Mixer {
   setListener(x: number, z: number): void;
   /** Play `sound` at a world position. `gain` is its overall loudness (1 = full). Silently skipped when out of earshot. */
   play(sound: SoundFn, x: number, z: number, gain: number, strength?: number, at?: number): void;
+  /** Play `sound` already worked out for the listener: its loudness (`gain`) and which ear it is in (`pan`, -1 left .. 1 right). For a game with its own idea of distance (Broadside Battle's ships and whale). */
+  playPanned(sound: SoundFn, gain: number, pan: number, strength?: number, at?: number): void;
   /** Play `sound` with no place in the world: the same volume and balance for everyone (the clock, the drumroll, the fanfare). */
   playFlat(sound: SoundFn, gain: number, strength?: number, at?: number): void;
 }
@@ -58,6 +60,16 @@ export function createMixer(ctx: BaseAudioContext): Mixer {
       level.gain.value = gain * near;
       const panner = ctx.createStereoPanner();
       panner.pan.value = pan;
+      level.connect(panner).connect(master);
+      sound(ctx, level, at, strength);
+    },
+
+    playPanned(sound, gain, pan, strength = 1, at = ctx.currentTime) {
+      if (gain < 0.003) return; // inaudible: don't build it
+      const level = ctx.createGain();
+      level.gain.value = gain;
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = Math.max(-1, Math.min(1, pan));
       level.connect(panner).connect(master);
       sound(ctx, level, at, strength);
     },
@@ -106,6 +118,11 @@ export const audio = {
   play(sound: SoundFn, x: number, z: number, gain: number, strength = 1) {
     if (!mixer || !ctx || ctx.state !== 'running' || isMuted()) return;
     mixer.play(sound, x, z, gain * levelOf(sound), strength); // (`levelOf`: the mixer table, mix.ts)
+  },
+  /** A sound whose loudness and ear were already worked out by the game (see `Mixer.playPanned`). `delaySeconds` schedules it ahead on the audio clock. */
+  playPanned(sound: SoundFn, gain: number, pan: number, delaySeconds = 0, strength = 1) {
+    if (!mixer || !ctx || ctx.state !== 'running' || isMuted()) return;
+    mixer.playPanned(sound, gain * levelOf(sound), pan, strength, ctx.currentTime + delaySeconds);
   },
   /** A sound that belongs to everyone equally (no place, no fading): used for the winner sequence. `delaySeconds` schedules it ahead on the audio clock. */
   playFlat(sound: SoundFn, gain: number, delaySeconds = 0, strength = 1) {

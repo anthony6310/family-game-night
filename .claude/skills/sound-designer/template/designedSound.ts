@@ -1,5 +1,6 @@
 import type { SoundFn } from './snowSounds';
 import { R, clank, noise, tone } from './synth';
+import { playNote, type InstrumentId } from './themeModel';
 
 /**
  * A sound described as DATA: a stack of layers (filtered noise, glided tones, metal clangs) and a few settings for the whole sound. It is exactly what the Broadside sound designer page
@@ -11,6 +12,7 @@ export interface DesignLayer {
   f: number; f2: number; q: number; g: number; dur: number; att: number; delay: number;
   vibRate: number; vibDepth: number;
   count: number; spread: number; regular: boolean; accel: number; jit: number; gvar: number;
+  instrument?: string; // tone only: an instrument (see themeModel.ts) instead of a plain wave
   mute?: boolean;
 }
 export interface DesignMacro { volume: number; pitch: number; stretch: number; toneCut: number; echoTime: number; echoFeedback: number; echoMix: number }
@@ -41,6 +43,7 @@ export function designed(d: Design, strengthScale?: (strength: number) => number
         const at = l.delay * stretch + (n === 1 ? 0 : l.regular ? i * step * (1 - (l.accel * i) / n) : Math.random() * l.spread * stretch);
         const f = l.f * pitch * jf, f2 = l.f2 ? l.f2 * pitch * jf : undefined, dur = Math.max(0.01, l.dur * stretch), att = Math.max(0.0005, l.att * stretch);
         if (l.kind === 'noise') noise(ctx, input, t + at, { type: l.type as BiquadFilterType, f, f2, q: l.q, g: gain, dur, att });
+        else if (l.kind === 'tone' && l.instrument && l.instrument !== 'wave') playNote(ctx, input, t + at, l.instrument as InstrumentId, 69 + 12 * Math.log2(f / 440), dur, gain * 0.12, l.att >= 0.01 ? l.att : 0, 1);
         else if (l.kind === 'tone') tone(ctx, input, t + at, { type: l.type as OscillatorType, f, f2, dur, g: gain, att, vib: l.vibRate > 0 ? [l.vibRate, l.vibDepth] : undefined });
         else clank(ctx, input, t + at, f, gain, dur);
       }

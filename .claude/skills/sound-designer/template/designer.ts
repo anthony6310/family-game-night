@@ -3,6 +3,7 @@
 import { R, clank, noise, tone } from '@synth';
 import { L, N, T, M, baseMacro, clone, derive, type Bed, type Layer, type Macro, type Variant } from './layers';
 import { GAME } from './game-config';
+import { INSTRUMENTS, playNote, type InstrumentId } from '@themeModel';
 
 // ---------------------------------------------------------------- what the game gave us
 const ORIGINAL = GAME.sounds;
@@ -83,6 +84,7 @@ function schedule(c: AudioContext, out: AudioNode, v: Variant, t0: number, only?
       const at = n === 1 ? l.delay * stretch : l.delay * stretch + (l.regular ? i * step * (1 - (l.accel * i) / n) : Math.random() * l.spread * stretch);
       const f = l.f * pitch * jf, f2 = l.f2 ? l.f2 * pitch * jf : 0, dur = Math.max(0.01, l.dur * stretch), att = Math.max(0.0005, l.att * stretch);
       if (l.kind === 'noise') noise(c, out, t0 + at, { type: l.type as BiquadFilterType, f, f2: f2 || undefined, q: l.q, g: gain, dur, att });
+      else if (l.kind === 'tone' && l.instrument && l.instrument !== 'wave') playNote(c, out, t0 + at, l.instrument as InstrumentId, 69 + 12 * Math.log2(f / 440), dur, gain * 0.12, l.att >= 0.01 ? l.att : 0, 1);
       else if (l.kind === 'tone') tone(c, out, t0 + at, { type: l.type as OscillatorType, f, f2: f2 || undefined, dur, g: gain, att, vib: l.vibRate > 0 ? [l.vibRate, l.vibDepth] : undefined });
       else clank(c, out, t0 + at, f, gain, dur);
     }
@@ -205,15 +207,17 @@ function layerCard(v: Variant, l: Layer, i: number) {
   if (l.mute) card.classList.add('muted');
   h.append(kind, name, solo, mute, cp, rst, del); card.append(h);
   if (l.kind === 'noise') select(card, 'filter', ['lowpass', 'highpass', 'bandpass', 'notch'], l.type, (x) => (l.type = x));
-  if (l.kind === 'tone') select(card, 'wave', ['sine', 'triangle', 'square', 'sawtooth'], l.type, (x) => (l.type = x));
+  const onInstrument = l.kind === 'tone' && !!l.instrument && l.instrument !== 'wave';
+  if (l.kind === 'tone') select(card, 'instrument', ['wave', ...INSTRUMENTS.map((x) => x.id)], l.instrument ?? 'wave', (x) => { l.instrument = x === 'wave' ? undefined : x; render(); });
+  if (l.kind === 'tone' && !onInstrument) select(card, 'wave', ['sine', 'triangle', 'square', 'sawtooth'], l.type, (x) => (l.type = x));
   slider(card, l.kind === 'metal' ? 'pitch' : l.kind === 'noise' ? 'filter start' : 'pitch start', 20, 12000, 1, l.f, (x) => (l.f = x), { log: true, unit: ' Hz' });
-  if (l.kind !== 'metal') slider(card, l.kind === 'noise' ? 'filter end (0 = none)' : 'pitch end (0 = none)', 0, 12000, 1, l.f2, (x) => (l.f2 = x < 21 ? 0 : x), { unit: ' Hz' });
+  if (l.kind !== 'metal' && !onInstrument) slider(card, l.kind === 'noise' ? 'filter end (0 = none)' : 'pitch end (0 = none)', 0, 12000, 1, l.f2, (x) => (l.f2 = x < 21 ? 0 : x), { unit: ' Hz' });
   if (l.kind === 'noise') slider(card, 'resonance (Q)', 0.1, 30, 0.1, l.q, (x) => (l.q = x));
   slider(card, 'level', 0, 1.5, 0.01, l.g, (x) => (l.g = x));
   slider(card, 'length', 0.01, 3, 0.01, l.dur, (x) => (l.dur = x), { unit: ' s' });
-  if (l.kind !== 'metal') slider(card, 'attack (fade in)', 0.0005, 2, 0.001, l.att, (x) => (l.att = x), { log: true, unit: ' s' });
+  if (l.kind !== 'metal') slider(card, onInstrument ? 'attack (under 0.01 = the instrument\'s own)' : 'attack (fade in)', 0.0005, 2, 0.001, l.att, (x) => (l.att = x), { log: true, unit: ' s' });
   slider(card, 'starts after', 0, 2.5, 0.005, l.delay, (x) => (l.delay = x), { unit: ' s' });
-  if (l.kind === 'tone') { slider(card, 'wobble speed', 0, 20, 0.1, l.vibRate, (x) => (l.vibRate = x), { unit: ' Hz' }); slider(card, 'wobble depth', 0, 40, 0.5, l.vibDepth, (x) => (l.vibDepth = x), { unit: ' Hz' }); }
+  if (l.kind === 'tone' && !onInstrument) { slider(card, 'wobble speed', 0, 20, 0.1, l.vibRate, (x) => (l.vibRate = x), { unit: ' Hz' }); slider(card, 'wobble depth', 0, 40, 0.5, l.vibDepth, (x) => (l.vibDepth = x), { unit: ' Hz' }); }
   const okey = current + ':' + vIndex + ':' + i; const many = el('details', 'many'); many.open = ui.open[okey] ?? l.count > 1; many.ontoggle = () => { ui.open[okey] = many.open; saveUi(); }; many.append(el('summary', '', 'repeat this layer many times (crackles, debris, ratchets)'));
   slider(many, 'how many', 1, 40, 1, l.count, (x) => (l.count = x));
   slider(many, 'spread over', 0.02, 2.5, 0.01, l.spread, (x) => (l.spread = x), { unit: ' s' });

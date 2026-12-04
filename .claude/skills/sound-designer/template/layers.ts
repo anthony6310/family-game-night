@@ -6,6 +6,7 @@ export type Kind = 'noise' | 'tone' | 'metal';
 export interface Layer {
   kind: Kind; name: string;
   type: string; // noise: filter type; tone: wave
+  instrument?: string; // tone only: play the note on an INSTRUMENT (brass, strings, bell ...) instead of a plain wave; unset or 'wave' = the plain wave. An instrument plays one steady pitch (no pitch end, no wobble).
   f: number; f2: number; q: number; g: number; dur: number; att: number; delay: number;
   vibRate: number; vibDepth: number; // tone only
   count: number; spread: number; regular: boolean; accel: number; jit: number; gvar: number; // many hits

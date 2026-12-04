@@ -14,12 +14,14 @@ The page is generic. Only one file is written per game: `game-config.ts` (the ga
 - `template/designer.ts`: the whole page (list of sounds on the left, variant tabs, layer cards, sliders, scope, saving, copying). Generic.
 - `template/layers.ts`: the layer / settings types, the `L N T M` layer helpers, `baseMacro`, `GameConfig` (what a game gives the page).
 - `template/sound-designer.html`: the page shell and styles.
+- Tone layers may carry `instrument` (set in `layers.ts`, played by `playNote` from the game's `audio/themeModel.ts`, which the page imports through the `@themeModel` alias). In a config use `T(name, 'sine', f, 0, g, dur, { instrument: 'strings', att })`; the layer's `g` is multiplied by 0.12 for an instrument. When translating a game's code, plain `tone(...)` calls stay plain waves; use an instrument only for a NEW sound you are proposing, and say which you picked and why.
+- A brand-new sound (not in the game's code yet) is allowed: give it as a layer stack of your own design in `sounds`, make it a single-sound page if the user asked for one (its own `gameId`, e.g. `<game>-<sound>`), and do not add it to the game until the user sends the saved JSON.
 - `template/designedSound.ts`: how the GAME plays a designed sound (data in, sound out). The game's copy lives at `apps/web/src/audio/designedSound.ts` (copy it there if it is missing).
 - `example/game-config.broadside.ts`: Broadside Battle's finished config. Read it before writing a new one; it shows every convention below.
 
 ## What the interface has (keep all of it)
 
-Left: every sound (a green ✓ when saved and not changed since), and at the bottom "Copy all saved sounds (N)". Top: a live waveform, then the sound's name and what it is. Three variant tabs (A, B, C). A bar: Play (space plays from anywhere and never scrolls), Save sound / Unsave, Reset this variant. "Whole sound" card: volume, pitch, length, tone (low-pass), echo amount / time / repeats. One card per layer: type, pitch start / end, resonance, level, length, attack, delay, wobble (tones), "repeat many times" (count, spread, evenly spaced, speeds up, pitch and loudness variation), and the buttons Solo (radio: one at a time), Mute, Copy, Reset, Remove. At the bottom: add noise / tone / metal layer and Paste layer. Everything persists in the browser (edits, tab per sound, scroll, opened sections, saved sounds, the layer clipboard).
+Left: every sound (a green ✓ when saved and not changed since), and at the bottom "Copy all saved sounds (N)". Top: a live waveform, then the sound's name and what it is. Three variant tabs (A, B, C). A bar: Play (space plays from anywhere and never scrolls), Save sound / Unsave, Reset this variant. "Whole sound" card: volume, pitch, length, tone (low-pass), echo amount / time / repeats. One card per layer: for a tone, an **instrument picker** (plain wave, or brass, strings, bass, whistle, flute, bell, pluck, piano, organ, square lead, saw lead: an instrument plays one steady pitch, so pitch end and wobble are hidden; attack under 0.01 means the instrument's own) and the wave; type, pitch start / end, resonance, level, length, attack, delay, wobble (tones), "repeat many times" (count, spread, evenly spaced, speeds up, pitch and loudness variation), and the buttons Solo (radio: one at a time), Mute, Copy, Reset, Remove. At the bottom: add noise / tone / metal layer and Paste layer. Everything persists in the browser (edits, tab per sound, scroll, opened sections, saved sounds, the layer clipboard).
 
 ## Steps
 
@@ -47,10 +49,10 @@ Write `game-config.ts` like the example: `export const GAME: GameConfig = { game
 Make a folder in the scratchpad (e.g. `<scratchpad>/sound-designer-<game>/`), copy `template/designer.ts`, `template/layers.ts`, `template/sound-designer.html` into it, put `game-config.ts` next to them, then:
 
 ```
-<repo>/node_modules/.bin/esbuild designer.ts --bundle --outfile=designer.js --format=iife --log-level=error --alias:@synth=<repo>/apps/web/src/audio/synth.ts
+<repo>/node_modules/.bin/esbuild designer.ts --bundle --outfile=designer.js --format=iife --log-level=error --alias:@synth=<repo>/apps/web/src/audio/synth.ts --alias:@themeModel=<repo>/apps/web/src/audio/themeModel.ts
 ```
 
-Typecheck it with a tiny tsconfig in that folder (`strict`, `lib: es2020, dom`, `moduleResolution: bundler`, `paths: { "@synth": [<repo>/apps/web/src/audio/synth.ts] }`, `files: ["designer.ts"]`) and run `<repo>/node_modules/.bin/tsc -p <folder>`. The page's file is `sound-designer.html` in that folder.
+Typecheck it with a tiny tsconfig in that folder (`strict`, `lib: es2020, dom`, `moduleResolution: bundler`, `paths: { "@synth": [<repo>/apps/web/src/audio/synth.ts], "@themeModel": [<repo>/apps/web/src/audio/themeModel.ts] }`, `files: ["designer.ts"]`) and run `<repo>/node_modules/.bin/tsc -p <folder>`. The page's file is `sound-designer.html` in that folder.
 
 ### 4. Check it, without touching the user's saved work
 `file://` pages share one browser storage, so the user's saved edits sit beside any test. When checking with the browser tools: load the page, count the list items against the game's sounds, play one, save one (a check appears), and make sure there are no console errors. **Never call `localStorage.clear()`** and never write to the user's real keys: for a test use a different `gameId` in a throw-away copy, remove only that copy's keys afterwards (or back up every key first and restore it). A new game's own page has its own `gameId`, so it is safe to test as it is, but clean up what the test saved.

@@ -10,7 +10,7 @@ import { boingHop, leafDash, rubberStretch, rubberySlip, sproingDrop, triumphJin
 import { crystalDing, descendingBlips, gloveSqueak } from './flakeSounds';
 import { giftGrab, giftIn, giftMiss, giftToss } from './santaSounds';
 import { bubblingPoison, crunchySquelch, glassCrash, heartbeat, kitchenHum, nibbleCrunch, sandalWhipSmack, sandalWhoosh, tinyTwitches } from './roachRumbleSounds';
-import { cannonBoom, hitReceived, readyClang, reloadChain, seaAmbience, seaSplash, shipHit, whaleBlocked, whaleRumble, whaleSplash, whaleSpout, wickBurn, wickLight } from './pirateSounds';
+import { cannonBoom, hitReceived, readyClang, reloadChain, seaAmbience, seaSplash, shipHit, thunder, whaleAppears, whaleBlocked, whaleRumble, whaleSplash, whaleSpout, wickBurn, wickLight } from './pirateSounds';
 import { comicSplat, heave, massiveHeave, ropeStretch } from './tugSounds';
 import { labBuzz, relayClick } from './tapSounds';
 import { adoptedArpeggio, deskBell, footstep, glowHum, joyWhoop, padChime, plop, scoopUp, scurry, uhOh } from './zooSounds';
@@ -23,7 +23,7 @@ import { adoptedArpeggio, deskBell, footstep, glowHum, joyWhoop, padChime, plop,
  * `theme` is the game's theme music (`useGameTheme`), `seaAmbience`-style names are the looping beds.
  */
 export const MIX_LEVELS: Record<string, Record<string, number>> = {
-  'pirate-broadside': { wickLight: 1, wickBurn: 1, cannonBoom: 1, reloadChain: 1, readyClang: 1, shipHit: 1, hitReceived: 1, seaSplash: 1, whaleBlocked: 1, whaleRumble: 1, whaleSpout: 1, whaleSplash: 1, seaAmbience: 0.5, theme: 0.55 },
+  'pirate-broadside': { wickLight: 1, wickBurn: 1, cannonBoom: 1, reloadChain: 1, readyClang: 1, shipHit: 1, hitReceived: 1, seaSplash: 1, whaleBlocked: 1, whaleRumble: 1, whaleAppears: 1, thunder: 1, whaleSpout: 1, whaleSplash: 1, seaAmbience: 0.5, theme: 1 },
   'mountain-goat': { goatJump: 1.75, sweepHum: 1, goatLand: 2, pointDing: 2, goatFall: 1.55, birdHit: 2, birdFlaps: 1.25, crevasseWind: 0.7, theme: 0.6 },
   'adoption-day': { footstep: 1, glowHum: 1, scoopUp: 1, plop: 1, padChime: 1, adoptedArpeggio: 1, joyWhoop: 1, uhOh: 1, scurry: 1, deskBell: 1, theme: 1 },
   'tap-race': { relayClick: 1.2, labBuzz: 0.4, theme: 0.8 },
@@ -43,7 +43,7 @@ type Sound = SoundFn | BedFn;
 const ENTRIES: [string, string, Sound][] = [
   ['pirate-broadside', 'wickLight', wickLight], ['pirate-broadside', 'wickBurn', wickBurn], ['pirate-broadside', 'cannonBoom', cannonBoom], ['pirate-broadside', 'reloadChain', reloadChain],
   ['pirate-broadside', 'readyClang', readyClang], ['pirate-broadside', 'shipHit', shipHit], ['pirate-broadside', 'hitReceived', hitReceived], ['pirate-broadside', 'seaSplash', seaSplash],
-  ['pirate-broadside', 'whaleBlocked', whaleBlocked], ['pirate-broadside', 'whaleRumble', whaleRumble], ['pirate-broadside', 'whaleSpout', whaleSpout], ['pirate-broadside', 'whaleSplash', whaleSplash],
+  ['pirate-broadside', 'whaleBlocked', whaleBlocked], ['pirate-broadside', 'whaleRumble', whaleRumble], ['pirate-broadside', 'whaleAppears', whaleAppears], ['pirate-broadside', 'thunder', thunder], ['pirate-broadside', 'whaleSpout', whaleSpout], ['pirate-broadside', 'whaleSplash', whaleSplash],
   ['pirate-broadside', 'seaAmbience', seaAmbience],
   ['mountain-goat', 'goatJump', goatJump], ['mountain-goat', 'sweepHum', sweepHum], ['mountain-goat', 'goatLand', goatLand], ['mountain-goat', 'pointDing', pointDing],
   ['mountain-goat', 'goatFall', goatFall], ['mountain-goat', 'birdHit', birdHit], ['mountain-goat', 'birdFlaps', birdFlaps], ['mountain-goat', 'crevasseWind', crevasseWind],

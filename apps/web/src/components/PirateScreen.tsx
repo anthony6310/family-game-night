@@ -1,7 +1,7 @@
 import { useLatest } from './useLatest';
 import { StartCountdown, introProgress } from './StartCountdown';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { RELOAD_MS, TEAM_COLORS, TEAM_NAMES, WICK_MS, type GameAction, type PirateBroadsideView, type Player, type RoundResult } from '@fgn/shared';
+import { PIRATE_SINK_SECONDS, WINNER_SECONDS, enemyOf, RELOAD_MS, TEAM_COLORS, TEAM_NAMES, WICK_MS, type GameAction, type PirateBroadsideView, type Player, type RoundResult } from '@fgn/shared';
 import { useRemainingMs } from './Countdown';
 import { Joystick } from './Joystick';
 import { useStarted } from './useStarted';
@@ -74,10 +74,15 @@ export default function PirateScreen({ game, players, colors, selfId, serverNow,
 
   const winnerMoment = isWinnerMoment(frozen, result, finishEndsAt, serverNow);
   useWinnerSounds(frozen, result, finishEndsAt, serverNow);
+  // The winning sequence: once the result is known and the short own view is over, the LOSING team's ship sinks (the camera moves out to watch it), and then comes the usual winner moment with its banner.
+  const sinkStart = finishEndsAt !== null ? finishEndsAt - (WINNER_SECONDS + PIRATE_SINK_SECONDS) * 1000 : null;
+  const sinking = frozen && result !== null && sinkStart !== null && serverNow() >= sinkStart;
+  const winnerTeam = result?.team?.winner ?? null;
   useEffect(() => {
-    if (winnerMoment) scene.current?.setCameraView({ targetId: null, winner: true, winnerTeam: result?.team?.winner ?? null });
+    if (sinking || winnerMoment) scene.current?.setCameraView({ targetId: null, winner: true, winnerTeam });
     else scene.current?.setCameraView({ targetId: isPlayer ? selfId : camera.targetId });
-  }, [winnerMoment, result, isPlayer, selfId, camera.targetId]);
+    scene.current?.setSink(sinking && sinkStart !== null ? { startAt: sinkStart, team: winnerTeam ? enemyOf(winnerTeam) : null } : null);
+  }, [sinking, winnerMoment, winnerTeam, sinkStart, isPlayer, selfId, camera.targetId]);
 
   // The cannon's state, redrawn about 20 times a second while it matters.
   useEffect(() => { const id = setInterval(() => redraw((n) => n + 1), 50); return () => clearInterval(id); }, []);
@@ -112,7 +117,8 @@ export default function PirateScreen({ game, players, colors, selfId, serverNow,
           <div className="tug-track"><div className="tug-fill" style={{ width: `${share * 100}%`, background: TEAM_COLORS.yellow }} /><div className="tug-rest" style={{ background: TEAM_COLORS.purple }} /></div>
           <span className="tug-total" style={{ color: TEAM_COLORS.purple }}>{purple}</span>
         </div>
-        {isPlayer && myTeam && started && !frozen && me && me.hits === 0 && <p className="snow-hint" style={{ color: TEAM_COLORS[myTeam] }}>Aim with the stick, then FIRE: the wick burns for a second, so lead the roll of the sea · {TEAM_NAMES[myTeam]}</p>}
+        {isPlayer && myTeam && started && !frozen && me && me.hits === 0 && <p className="snow-hint" style={{ color: TEAM_COLORS[myTeam] }}>Sink the merchant ships that sail past: every hit scores a point and the hit that sinks one scores its big bonus · aim with the stick, then FIRE, and lead the ship · {TEAM_NAMES[myTeam]}</p>}
+        {isPlayer && started && !frozen && remainingMs > 0 && game.npcSeconds > 0 && (serverNow() - game.startsAt) / 1000 >= game.npcSeconds && (serverNow() - game.startsAt) / 1000 < game.npcSeconds + 5 && <p className="snow-hint" style={{ color: myTeam ? TEAM_COLORS[myTeam] : undefined }}>BROADSIDES! The ships are closing in: every hit on the enemy ship takes a point off their score</p>}
       </div>
 
       {winnerMoment && result && <WinnerBanner result={result} players={players} />}

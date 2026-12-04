@@ -1,4 +1,4 @@
-import { FISHING_BREACH_SECONDS, GAME_INTRO_COUNT_SECONDS, MAX_PLAYERS, SHELTER_PAN_SECONDS, TUG_CLOSING_SECONDS, WINNER_FINISH_SECONDS, WINNER_SECONDS } from './config';
+import { PIRATE_SINK_SECONDS, FISHING_BREACH_SECONDS, GAME_INTRO_COUNT_SECONDS, MAX_PLAYERS, SHELTER_PAN_SECONDS, TUG_CLOSING_SECONDS, WINNER_FINISH_SECONDS, WINNER_SECONDS } from './config';
 
 /**
  * Static info about each game, used by the lobby menu and by the server's start rules.
@@ -31,11 +31,11 @@ export const GAMES = [
   {
     id: 'pirate-broadside',
     name: 'Broadside Battle',
-    description: 'Two pirate ships sail side by side on a stormy sea, and your crew is one team. Each pirate has their own cannon: use the stick to aim it (it keeps moving while the wick burns), then press fire. The wick burns for one second before the cannon booms, and the cannon needs two more seconds before it can fire again. The ships rock on the waves and the wind pulls every cannonball towards the bow, so aim ahead and time the roll of the sea. Every hit on the enemy ship is a point for your team, wherever it lands. The team with the most hits wins!',
+    description: 'Two pirate ships sail side by side on a stormy sea, and your crew is one team. Each pirate has their own cannon: use the stick to aim it (it keeps moving while the wick burns), then press fire. The wick burns for one second before the cannon booms, and the cannon needs two more seconds before it can fire again. The ships rock on the waves and the wind pulls every cannonball towards the bow, so aim ahead and time the roll of the sea. For the first 60 seconds the two ships are far apart and merchant ships sail between you and the whale: every hit on one is a point, and the hit that sinks it earns a big bonus (small 3, medium 8, large 15), but it takes your whole crew to do it! Then the ships close in and fight: every hit on the enemy ship takes a point off their score. The team with the most points wins, and the losing ship goes down!',
     minPlayers: 2,
     maxPlayers: MAX_PLAYERS,
-    scoreLabel: 'hits',
-    finishSeconds: WINNER_FINISH_SECONDS, // own view, then the winning team
+    scoreLabel: 'points',
+    finishSeconds: WINNER_FINISH_SECONDS + PIRATE_SINK_SECONDS, // own view, then the winning team
     teams: true,
   },
   {

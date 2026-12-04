@@ -122,10 +122,10 @@ export const MAST_XS = [-9, 0, 9];
 export const MAST_HEIGHTS = [15.5, 18, 15.5];
 
 /** The masts, yards and crow's nests, in their own mesh: from the deck of their own ship the players see through them (see PirateScene), so a mast never hides the target. */
-export function buildRigging(): BufferGeometry {
+export function buildRigging(xs: number[] = MAST_XS, heights: number[] = MAST_HEIGHTS): BufferGeometry {
   const m = new Model();
-  MAST_XS.forEach((x, i) => {
-    const h = MAST_HEIGHTS[i];
+  xs.forEach((x, i) => {
+    const h = heights[i];
     m.cyl('#6b4426', 0.42, h - DECK_Y, [x, DECK_Y + (h - DECK_Y) / 2, 0], [0, 0, 0], 1.1); // the mast
     for (const y of [7.0, 12.2]) {
       m.cyl('#5a3a20', 0.2, 9.6, [x + 0.15, y, 0], [Math.PI / 2, 0, 0]); // a yard (a long beam across the ship)
@@ -203,7 +203,48 @@ export function buildFlag(color: string): { mesh: Mesh; geometry: BufferGeometry
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
   geometry.setIndex(index);
   geometry.computeVertexNormals();
-  const mesh = new Mesh(geometry, new MeshBasicMaterial({ color, side: DoubleSide }));
+  const mesh = new Mesh(geometry, new MeshStandardMaterial({ color, side: DoubleSide, roughness: 1, metalness: 0  }));
+  mesh.frustumCulled = false;
+  return { mesh, geometry, base: new Float32Array(positions), cols };
+}
+/** The Jolly Roger texture: a skull and crossbones in WHITE on a flag of the team's color. */
+function makeJollyRogerTexture(teamColor: string): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 176;
+  const g = c.getContext('2d')!;
+  g.fillStyle = teamColor; g.fillRect(0, 0, 256, 176);
+  g.fillStyle = '#ffffff'; g.strokeStyle = '#ffffff'; g.lineCap = 'round';
+  // the crossbones: two thick bones crossed behind the skull, a knob on each end
+  g.lineWidth = 15;
+  for (const [x0, y0, x1, y1] of [[58, 30, 198, 150], [198, 30, 58, 150]]) {
+    g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+    for (const [kx, ky] of [[x0, y0], [x1, y1]]) for (const o of [-9, 9]) { g.beginPath(); g.arc(kx + (kx < 128 ? -4 : 4), ky + o, 11, 0, Math.PI * 2); g.fill(); }
+  }
+  // the skull: a round head over a narrower jaw, with eye sockets, a nose and teeth cut out in the flag's color
+  g.beginPath(); g.arc(128, 74, 47, 0, Math.PI * 2); g.fill();
+  g.fillRect(100, 98, 56, 40);
+  g.fillStyle = teamColor;
+  for (const ex of [108, 148]) { g.beginPath(); g.arc(ex, 72, 13, 0, Math.PI * 2); g.fill(); }
+  g.beginPath(); g.moveTo(128, 88); g.lineTo(120, 106); g.lineTo(136, 106); g.closePath(); g.fill();
+  g.lineWidth = 3; g.strokeStyle = teamColor;
+  for (const tx of [112, 128, 144]) { g.beginPath(); g.moveTo(tx, 116); g.lineTo(tx, 138); g.stroke(); }
+  g.beginPath(); g.moveTo(100, 122); g.lineTo(156, 122); g.stroke();
+  const texture = new CanvasTexture(c);
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
+}
+/** The ship's flag: a Jolly Roger (a white skull and crossbones on the team's color), a rectangle that streams towards the bow from the top of the mast and waves (`waveFlag` moves it like the pennant). */
+export function buildJollyRoger(color: string): { mesh: Mesh; geometry: BufferGeometry; base: Float32Array; cols: number } {
+  const cols = 8, rows = 4, w = 4.2, h = 2.9;
+  const positions: number[] = [], uvs: number[] = [], index: number[] = [];
+  for (let j = 0; j <= rows; j++) for (let i = 0; i <= cols; i++) { positions.push((i / cols) * w, (0.5 - j / rows) * h, 0); uvs.push(i / cols, 1 - j / rows); }
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { const a = j * (cols + 1) + i, b = a + 1, c = a + cols + 1, d = c + 1; index.push(a, c, b, b, c, d); }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(index);
+  geometry.computeVertexNormals();
+  const mesh = new Mesh(geometry, new MeshStandardMaterial({ map: makeJollyRogerTexture(color), side: DoubleSide, roughness: 1, metalness: 0 })); // (lit like the rest of the ship, so the storm's grey light dims it and a flash of lightning brightens it: an unlit flag glowed)
   mesh.frustumCulled = false;
   return { mesh, geometry, base: new Float32Array(positions), cols };
 }
@@ -262,9 +303,11 @@ export function makeSeaMaterial(): ShaderMaterial {
   return new ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uDeep: { value: new Color('#0b4c7d') },
-      uShallow: { value: new Color('#1d98b8') },
-      uFog: { value: new Color('#bfe1ee') },
+      uDeep: { value: new Color('#0a3a5c') },
+      uShallow: { value: new Color('#256b82') }, // (a stormy sea: darker and greyer than it was)
+      uFog: { value: new Color('#8d9aa5') },
+      uFogNear: { value: 28 },
+      uFogFar: { value: 100 },
       uSun: { value: new Vector3(0.45, 0.8, 0.3).normalize() },
     },
     vertexShader: `
@@ -284,6 +327,7 @@ export function makeSeaMaterial(): ShaderMaterial {
     fragmentShader: `
       uniform float uTime;
       uniform vec3 uDeep, uShallow, uFog, uSun;
+      uniform float uFogNear, uFogFar;
       varying vec3 vPos;
       varying float vHeight;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -304,7 +348,7 @@ export function makeSeaMaterial(): ShaderMaterial {
         float foam = smoothstep(0.80, 0.9, streak) * (0.45 + 0.55 * smoothstep(0.2, 0.7, streak2)) * 0.8;
         col = mix(col, vec3(0.93, 0.98, 1.0), clamp(crest * 0.75 + foam, 0.0, 0.95));
         float dist = length(vPos.xz - cameraPosition.xz);
-        col = mix(col, uFog, smoothstep(110.0, 330.0, dist));
+        col = mix(col, uFog, smoothstep(uFogNear, uFogFar, dist));
         gl_FragColor = vec4(col, 1.0);
       }`,
   });

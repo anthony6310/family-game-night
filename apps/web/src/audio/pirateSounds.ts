@@ -1,6 +1,7 @@
 import type { SoundFn } from './snowSounds';
 import type { BedFn } from './spatialAudio';
-import { R, bass, brass, noise, noiseBuffer, scaled, strings, timpani, tone } from './synth';
+import { bass, brass, noise, noiseBuffer, strings, timpani } from './synth';
+import { designed, type Design } from './designedSound';
 
 /**
  * Broadside Battle's sounds, made live by the browser's audio engine (no files). Every one was picked by ear from the
@@ -8,122 +9,56 @@ import { R, bass, brass, noise, noiseBuffer, scaled, strings, timpani, tone } fr
  * The sea ambience and the battle theme are "beds" (they loop until stopped): see `audio.startBed`.
  */
 
-/** Little dry crackles, like a burning fuse. */
-function crackles(ctx: BaseAudioContext, out: AudioNode, t: number, dur: number, n: number, f = 3000, g = 0.18) {
-  for (let i = 0; i < n; i++) noise(ctx, out, t + R(0, dur), { type: 'highpass', f: f * R(0.8, 1.6), q: 0.8, g: g * R(0.3, 1), dur: R(0.012, 0.03), att: 0.001 });
-}
-/** Wood and rubble falling: low-mid knocks. */
-function debris(ctx: BaseAudioContext, out: AudioNode, t: number, dur: number, n: number, g = 0.25) {
-  for (let i = 0; i < n; i++) {
-    const at = t + R(0, dur);
-    noise(ctx, out, at, { type: 'bandpass', f: R(300, 1400), q: 2, g: g * R(0.3, 1), dur: R(0.03, 0.09), att: 0.001 });
-    if (Math.random() < 0.4) tone(ctx, out, at, { type: 'triangle', f: R(180, 420), f2: R(90, 160), dur: 0.07, g: 0.12, att: 0.001 });
-  }
-}
-/** A metal clank: ringing resonances of noise plus harsh square tones (pure sine bells sound like glass, not metal). */
-function clank(ctx: BaseAudioContext, out: AudioNode, t: number, f: number, g = 1, dur = 0.2) {
-  [1, 1.58, 2.31, 3.07].forEach((m, i) => noise(ctx, out, t, { type: 'bandpass', f: f * m, q: 25, g: (0.9 * g) / (1 + i * 0.4), dur: dur * (1 - i * 0.15), att: 0.0008 }));
-  noise(ctx, out, t, { type: 'highpass', f: 4000, q: 0.7, g: 0.35 * g, dur: 0.03, att: 0.0005 });
-  [1, 1.41, 2.24].forEach((m) => tone(ctx, out, t, { type: 'square', f: f * m * 0.5, dur: dur * 0.5, g: 0.035 * g, att: 0.0008 }));
-}
 
 // ---------- the effects ----------
 
-/** WICK LIGHTS: "Match strike": a quick hiss and a sizzle of crackles. */
-export const wickLight: SoundFn = (ctx, out, t) => {
-  noise(ctx, out, t, { type: 'highpass', f: 4200, q: 0.9, g: 0.22, dur: 0.18 });
-  noise(ctx, out, t + 0.06, { type: 'bandpass', f: 5200, q: 0.7, g: 0.12, dur: 0.7 });
-  crackles(ctx, out, t + 0.05, 0.5, 8);
-};
+/** WICK LIGHTS: made on the sound designer ("Sharper": a higher, shorter match strike). */
+const WICK_LIGHT: Design = {"macro":{"volume":0.95,"pitch":1.79,"stretch":1,"toneCut":19990,"echoTime":0.2,"echoFeedback":0.3,"echoMix":0},"layers":[{"kind":"noise","type":"highpass","f":5460,"f2":0,"q":0.9,"g":0.22,"dur":0.1404,"att":0.0039,"delay":0},{"kind":"noise","type":"bandpass","f":6760,"f2":0,"q":0.7,"g":0.12,"dur":0.546,"att":0.0039,"delay":0.0468},{"kind":"noise","type":"highpass","f":5200,"f2":0,"q":0.8,"g":0.18,"dur":0.08,"att":0.001,"delay":0}]};
+export const wickLight: SoundFn = designed(WICK_LIGHT);
 
-/** WICK BURNING: "Rising fizz": the one second of tension before the boom (the same length as the wick). */
-export const wickBurn: SoundFn = (ctx, out, t) => {
-  noise(ctx, out, t, { type: 'bandpass', f: 2500, f2: 7500, q: 0.9, g: 0.2, dur: 1.0, att: 0.4 });
-  crackles(ctx, out, t + 0.3, 0.7, 16, 4000);
-};
+/** WICK BURNING: made on the sound designer ("Sharper": a faster, higher rising fizz, just under the wick's 0.7 seconds). */
+const WICK_BURN: Design = {"macro":{"volume":0.95,"pitch":1,"stretch":1,"toneCut":20000,"echoTime":0.2,"echoFeedback":0.3,"echoMix":0},"layers":[{"kind":"noise","type":"bandpass","f":3250,"f2":9750,"q":0.9,"g":0.2,"dur":0.78,"att":0.312,"delay":0},{"kind":"noise","type":"highpass","f":5200,"f2":0,"q":0.8,"g":0.18,"dur":0.08,"att":0.001,"delay":0}]};
+export const wickBurn: SoundFn = designed(WICK_BURN);
 
-/** CANNON FIRES: "Deep and echoing": a low thump that drops away, a rumble, a crack and three fading echoes. */
-export const cannonBoom: SoundFn = (ctx, out, t, strength) => {
-  const k = 0.35 + 0.65 * strength;
-  const mix = scaled(ctx, out, 1);
-  tone(ctx, mix, t, { f: 95, f2: 26, dur: 0.95, g: 0.7 * k, att: 0.012 });
-  noise(ctx, mix, t, { type: 'lowpass', f: 320, g: 0.8 * k, dur: 0.9, att: 0.004 });
-  noise(ctx, mix, t, { type: 'bandpass', f: 1800, q: 0.8, g: 0.5 * k, dur: 0.09, att: 0.001 });
-  [0.2, 0.42, 0.7].forEach((d, i) => noise(ctx, mix, t + d, { type: 'lowpass', f: 260, g: (0.28 * k) / (i + 1), dur: 0.5, att: 0.03 }));
-};
+/** CANNON FIRES: made on the sound designer ("Heavier": a muffled, resonant rumble, a long low noise and a sub tone, three fading echoes and an echo over it all). */
+const CANNON_BOOM: Design = {"macro":{"volume":1.72,"pitch":0.92,"stretch":1,"toneCut":784.3,"echoTime":0.42,"echoFeedback":0.09,"echoMix":0.15},"layers":[{"kind":"noise","type":"lowpass","f":117.8,"f2":0,"q":12.4,"g":1.23,"dur":0.56,"att":0.005,"delay":0,"count":4,"spread":0.3,"regular":true},{"kind":"noise","type":"lowpass","f":195,"f2":0,"q":0.7,"g":1.3,"dur":0.625,"att":0.0375,"delay":0.25},{"kind":"noise","type":"lowpass","f":195,"f2":0,"q":0.7,"g":0.5,"dur":0.625,"att":0.0375,"delay":0.525},{"kind":"noise","type":"lowpass","f":195,"f2":0,"q":0.7,"g":0.2,"dur":0.625,"att":0.0375,"delay":0.875},{"kind":"noise","type":"lowpass","f":11990,"f2":634,"q":0.1,"g":1.13,"dur":2.48,"att":0.00099,"delay":0},{"kind":"tone","type":"sine","f":46.37,"f2":0,"g":0.58,"dur":3,"att":0.0005,"delay":0}]};
+export const cannonBoom: SoundFn = designed(CANNON_BOOM, (strength) => 0.35 + 0.65 * strength); // (a far cannon is quieter)
 
-/** RELOADING: "Chain winch + chain rattle": a ratchet that speeds up, then a rattle of links and a last iron clank (about 1.4 s). */
-export const reloadChain: SoundFn = (ctx, out, t) => {
-  for (let i = 0; i < 12; i++) {
-    const at = t + i * (0.075 - i * 0.003);
-    noise(ctx, out, at, { type: 'bandpass', f: 2600, q: 4, g: 0.25, dur: 0.03, att: 0.001 });
-    tone(ctx, out, at, { type: 'square', f: 700, dur: 0.02, g: 0.06, att: 0.001 });
-  }
-  noise(ctx, out, t, { type: 'highpass', f: 5000, g: 0.07, dur: 0.8, att: 0.1 });
-  for (let i = 0; i < 7; i++) clank(ctx, out, t + 0.8 + i * 0.045, R(1800, 3200), 0.35, 0.08);
-  clank(ctx, out, t + 1.15, 1500, 0.9, 0.2);
-};
+/** RELOADING: made on the sound designer (the original ratchet that speeds up, and one soft iron clank at the end). */
+const RELOAD_CHAIN: Design = {"macro":{"volume":1,"pitch":1,"stretch":1,"toneCut":20000,"echoTime":0.2,"echoFeedback":0.3,"echoMix":0},"layers":[{"kind":"noise","type":"bandpass","f":2600,"f2":0,"q":4,"g":0.25,"dur":0.03,"att":0.001,"delay":0,"count":12,"spread":0.9,"regular":true,"accel":0.48},{"kind":"metal","type":"sine","f":1478,"f2":0,"q":0.7,"g":0.26,"dur":0.8,"att":0.0008,"delay":1.15}]};
+export const reloadChain: SoundFn = designed(RELOAD_CHAIN);
 
-/** READY TO FIRE: "Double clang": two shrill metal strikes. */
-export const readyClang: SoundFn = (ctx, out, t) => {
-  clank(ctx, out, t, 2900, 1.0, 0.14);
-  clank(ctx, out, t + 0.08, 4300, 1.0, 0.18);
-};
+/** READY TO FIRE: made on the sound designer (the double clang, as it was). */
+const READY_CLANG: Design = {"macro":{"volume":1,"pitch":1,"stretch":1,"toneCut":20000,"echoTime":0.2,"echoFeedback":0.3,"echoMix":0},"layers":[{"kind":"metal","type":"sine","f":2900,"f2":0,"q":0.7,"g":1,"dur":0.14,"att":0.0008,"delay":0},{"kind":"metal","type":"sine","f":4300,"f2":0,"q":0.7,"g":1,"dur":0.18,"att":0.0008,"delay":0.08}]};
+export const readyClang: SoundFn = designed(READY_CLANG);
 
-/** YOUR BALL HITS THE ENEMY SHIP: "Explosive impact": a big crash with wood and rubble raining down. */
-export const shipHit: SoundFn = (ctx, out, t, strength) => {
-  const mix = scaled(ctx, out, 0.5 + 0.5 * strength);
-  tone(ctx, mix, t, { f: 110, f2: 32, dur: 0.9, g: 0.9, att: 0.005 });
-  noise(ctx, mix, t, { type: 'lowpass', f: 900, g: 1.0, dur: 0.9, att: 0.002 });
-  noise(ctx, mix, t, { type: 'bandpass', f: 1800, q: 0.7, g: 0.7, dur: 0.3, att: 0.001 });
-  debris(ctx, mix, t + 0.08, 1.0, 20, 0.3);
-  noise(ctx, mix, t + 0.15, { type: 'lowpass', f: 250, g: 0.35, dur: 1.2, att: 0.1 });
-};
+/** YOUR BALL HITS THE ENEMY SHIP: made on the sound designer ("Heavier": a long low blast, a crash, many scattered low debris knocks and a long rumble, stretched, muffled, with an echo). */
+const SHIP_HIT: Design = {"macro":{"volume":1,"pitch":0.91,"stretch":1.27,"toneCut":6000,"echoTime":0.19,"echoFeedback":0.3,"echoMix":0.18},"layers":[{"kind":"tone","type":"sine","f":65.81,"f2":24,"q":0.7,"g":0.72,"dur":1.8,"att":0.001338,"delay":0},{"kind":"noise","type":"bandpass","f":675,"f2":0,"q":0.7,"g":0.12,"dur":1.125,"att":0.0025,"delay":0},{"kind":"noise","type":"lowpass","f":322.1,"f2":579,"q":1.7,"g":0.38,"dur":0.35,"att":0.00277,"delay":0.41,"count":11,"spread":0.58,"jit":0.8,"gvar":0.96},{"kind":"noise","type":"lowpass","f":729,"f2":0,"q":0.1,"g":0.55,"dur":1.75,"att":0.0005,"delay":0}]};
+export const shipHit: SoundFn = designed(SHIP_HIT, (strength) => 0.5 + 0.5 * strength); // (a far hit is quieter)
 
-/** YOUR SHIP GETS HIT: "Shockwave + long rumble": a deep blast, a wooden crunch, a long rumble and falling debris. */
-export const hitReceived: SoundFn = (ctx, out, t, strength) => {
-  const mix = scaled(ctx, out, 0.5 + 0.5 * strength);
-  tone(ctx, mix, t, { f: 60, f2: 28, dur: 0.8, g: 0.99, att: 0.01 });
-  noise(ctx, mix, t, { type: 'lowpass', f: 400, g: 0.88, dur: 0.6 });
-  noise(ctx, mix, t, { type: 'highpass', f: 2200, g: 0.44, dur: 0.1, att: 0.001 });
-  noise(ctx, mix, t, { type: 'bandpass', f: 500, q: 0.8, g: 0.7, dur: 0.5, att: 0.003 });
-  noise(ctx, mix, t + 0.2, { type: 'lowpass', f: 200, g: 0.5, dur: 1.5, att: 0.1 });
-  debris(ctx, mix, t + 0.15, 1.0, 14);
-};
+/** YOUR SHIP GETS HIT: made on the sound designer (a deep shockwave, a low body, scattered debris knocks and a long rumble, pitched down and stretched). */
+const HIT_RECEIVED: Design = {"macro":{"volume":1,"pitch":0.91,"stretch":1.58,"toneCut":19990,"echoTime":0.2,"echoFeedback":0.3,"echoMix":0},"layers":[{"kind":"tone","type":"sine","f":60,"f2":28,"q":0.7,"g":0.99,"dur":0.8,"att":0.01,"delay":0},{"kind":"noise","type":"lowpass","f":400,"f2":0,"q":0.7,"g":0.88,"dur":0.6,"att":0.005,"delay":0},{"kind":"noise","type":"lowpass","f":616.3,"f2":579,"q":1.7,"g":0.38,"dur":0.35,"att":0.00277,"delay":0.41,"count":11,"spread":0.58,"jit":0.8,"gvar":0.96},{"kind":"noise","type":"lowpass","f":729,"f2":0,"q":0.1,"g":0.55,"dur":1.75,"att":0.0005,"delay":0}]};
+export const hitReceived: SoundFn = designed(HIT_RECEIVED, (strength) => 0.5 + 0.5 * strength); // (a hit on a far ship is quieter)
 
-/** CANNONBALL MISSES: "Deep plunge": a low gloop and a wash of water. */
-export const seaSplash: SoundFn = (ctx, out, t, strength) => {
-  const mix = scaled(ctx, out, 0.4 + 0.6 * strength);
-  tone(ctx, mix, t, { f: 95, f2: 42, dur: 0.4, g: 0.55, att: 0.006 });
-  noise(ctx, mix, t, { type: 'bandpass', f: 2200, f2: 450, q: 0.7, g: 0.55, dur: 0.9 });
-  noise(ctx, mix, t, { type: 'lowpass', f: 350, g: 0.5, dur: 0.6 });
-};
+/** CANNONBALL MISSES: made on the sound designer (a slow, low wash of water with a soft body under it: pitched down and stretched). */
+const SEA_SPLASH: Design = {"macro":{"volume":0.71,"pitch":0.61,"stretch":2.13,"toneCut":20000,"echoTime":0.6,"echoFeedback":0.29,"echoMix":0},"layers":[{"kind":"noise","type":"bandpass","f":2200,"f2":450,"q":0.7,"g":0.51,"dur":1.49,"att":0.00308,"delay":0},{"kind":"noise","type":"lowpass","f":350,"f2":0,"q":0.7,"g":0.5,"dur":0.6,"att":0.005,"delay":0}]};
+export const seaSplash: SoundFn = designed(SEA_SPLASH, (strength) => 0.4 + 0.6 * strength); // (a far splash is quieter)
 
-/** BALL HITS THE LEAPING WHALE: "Heavy smack". */
-export const whaleBlocked: SoundFn = (ctx, out, t, strength) => {
-  const mix = scaled(ctx, out, 0.4 + 0.6 * strength);
-  noise(ctx, mix, t, { type: 'bandpass', f: 800, q: 0.9, g: 0.9, dur: 0.18, att: 0.002 });
-  tone(ctx, mix, t, { f: 110, f2: 45, dur: 0.4, g: 0.7, att: 0.004 });
-  noise(ctx, mix, t + 0.04, { type: 'lowpass', f: 300, g: 0.5, dur: 0.4 });
-};
+/** BALL HITS THE LEAPING WHALE: made on the sound designer (a soft low body and a long falling blast). */
+const WHALE_BLOCKED: Design = {"macro":{"volume":1,"pitch":1,"stretch":1,"toneCut":20000,"echoTime":0.2,"echoFeedback":0.3,"echoMix":0},"layers":[{"kind":"noise","type":"lowpass","f":300,"f2":0,"q":0.7,"g":0.5,"dur":0.4,"att":0.005,"delay":0.04},{"kind":"tone","type":"sine","f":65.81,"f2":24,"q":0.7,"g":0.72,"dur":1.8,"att":0.001338,"delay":0}]};
+export const whaleBlocked: SoundFn = designed(WHALE_BLOCKED, (strength) => 0.4 + 0.6 * strength); // (a far hit is quieter)
 
-/** WHALE RUMBLE (before the big breach): "Deep rumble": 2.2 s of low noise swelling in, with a wobbling sub tone. */
-export const whaleRumble: SoundFn = (ctx, out, t) => {
-  noise(ctx, out, t, { type: 'lowpass', f: 150, q: 1, g: 0.9, dur: 2.2, att: 1.4 });
-  tone(ctx, out, t, { f: 38, f2: 30, dur: 2.2, g: 0.5, att: 1.4, vib: [7, 3] });
-};
+/** WHALE RUMBLE (before the big breach): made on the sound designer (a slow rising rumble with a wobbling sub tone, deeper-pitched and a little longer). */
+const WHALE_RUMBLE: Design = {"macro":{"volume":1,"pitch":0.91,"stretch":1.08,"toneCut":20000,"echoTime":0.2,"echoFeedback":0.3,"echoMix":0},"layers":[{"kind":"noise","type":"lowpass","f":310.7,"f2":0,"q":1,"g":0.9,"dur":3,"att":1.399,"delay":0},{"kind":"tone","type":"sine","f":66.4,"f2":30,"q":0.7,"g":0.89,"dur":2.2,"att":2,"delay":0,"vibRate":8.7,"vibDepth":4}]};
+export const whaleRumble: SoundFn = designed(WHALE_RUMBLE);
 
-/** WHALE BLOW-HOLE SPOUT: "Airy gust". */
-export const whaleSpout: SoundFn = (ctx, out, t) => {
-  noise(ctx, out, t, { type: 'highpass', f: 1800, q: 0.5, g: 0.35, dur: 1.3, att: 0.4 });
-  noise(ctx, out, t, { type: 'lowpass', f: 300, g: 0.3, dur: 1.0, att: 0.2 });
-};
+/** WHALE BLOW-HOLE SPOUT: made on the sound designer (a long, soft breath and a mid wash, a touch muffled). */
+const WHALE_SPOUT: Design = {"macro":{"volume":0.95,"pitch":0.97,"stretch":1.96,"toneCut":15990,"echoTime":0.04,"echoFeedback":0,"echoMix":0},"layers":[{"kind":"noise","type":"lowpass","f":1036,"f2":0,"q":4.6,"g":0.51,"dur":2.75,"att":0.1793,"delay":0},{"kind":"noise","type":"bandpass","f":1621,"f2":0,"q":1.1,"g":0.76,"dur":2.9,"att":0.03328,"delay":0}]};
+export const whaleSpout: SoundFn = designed(WHALE_SPOUT);
 
-/** WHALE BIG SPLASH: "Wave wash": a huge sweep of water with a deep boom under it. */
-export const whaleSplash: SoundFn = (ctx, out, t) => {
-  noise(ctx, out, t, { type: 'bandpass', f: 3000, f2: 300, q: 0.7, g: 0.8, dur: 1.9, att: 0.04 });
-  tone(ctx, out, t, { f: 60, f2: 30, dur: 1.2, g: 0.7, att: 0.01 });
-};
+/** WHALE BIG SPLASH: made on the sound designer (a deep, slow wash of water with a long falling boom, and a faint echo). */
+const WHALE_SPLASH: Design = {"macro":{"volume":1.08,"pitch":0.69,"stretch":1.57,"toneCut":20000,"echoTime":0.2,"echoFeedback":0.25,"echoMix":0.03},"layers":[{"kind":"noise","type":"bandpass","f":2232,"f2":0,"q":1.1,"g":0.95,"dur":2.64,"att":0.03328,"delay":0},{"kind":"tone","type":"sine","f":83.24,"f2":30,"q":0.7,"g":0.7,"dur":2.47,"att":0.0005,"delay":0}]};
+export const whaleSplash: SoundFn = designed(WHALE_SPLASH);
 
 // ---------- the beds (they loop until stopped) ----------
 

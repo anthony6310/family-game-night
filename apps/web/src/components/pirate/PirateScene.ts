@@ -1,20 +1,21 @@
 import { WhaleActor } from './WhaleActor';
-import { WHALE_TUNING, breachEvents, whaleVisitAt } from '@fgn/shared';
+import { GRAVITY, RAIL_Y, SEA_DRIFT, FAR_LANE, FOG_BANK_FROM, FOG_BANK_TO, NPC_KINDS, poolZ, PIRATE_SINK_SECONDS, PVP_CLOSE_SECONDS, WHALE_TUNING, breachEvents, npcPose, npcToWorld, whaleVisitAt, type NpcKind, type NpcShip, type PirateNpcView } from '@fgn/shared';
 import {
   AdditiveBlending, BoxGeometry, Color, DirectionalLight, DoubleSide, Fog, Group, HemisphereLight, MathUtils, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry,
-  Quaternion, Scene, ShaderMaterial, SphereGeometry, Sprite, SpriteMaterial, Texture, Vector3, WebGLRenderer, BackSide, CylinderGeometry, Object3D,
+  Quaternion, Scene, ShaderMaterial, CanvasTexture, SRGBColorSpace, LineSegments, BufferGeometry as BG, Raycaster, CircleGeometry, Float32BufferAttribute, LineBasicMaterial, SphereGeometry, Sprite, SpriteMaterial, Texture, Vector3, WebGLRenderer, BackSide, CylinderGeometry, Object3D,
 } from 'three';
 import {
   DECK_Y, WICK_MS, RELOAD_MS, aimDir, enemyOf, pivotLocal, shipPose, shotPoint, sideOf, stationLocal,
   type PirateBroadsideView, type PiratePlayerView, type PirateShotView, type TeamId,
 } from '@fgn/shared';
+import type { BufferGeometry } from 'three';
 import { audio } from '../../audio/spatialAudio';
 import { createRoundClock } from '../../audio/roundClock';
 import { cannonBoom, hitReceived, readyClang, reloadChain, seaSplash, shipHit, whaleBlocked, whaleRumble, whaleSplash, whaleSpout, wickBurn, wickLight } from '../../audio/pirateSounds';
 import { createNameTag, disposeNameTag } from '../labelTexture';
 import { SparkSystem } from '../taprace/sparks';
 import {
-  MAST_HEIGHTS, MAST_XS, billowSail, buildBarrel, buildCarriage, buildDeck, buildFittings, buildRigging, buildFlag, buildHull, buildBore, buildSail, makeSailTexture, makeSeaMaterial, makeSoftTexture,
+  MAST_HEIGHTS, MAST_XS, billowSail, buildBarrel, buildCarriage, buildDeck, buildFittings, buildRigging, buildFlag, buildJollyRoger, buildHull, buildBore, buildSail, makeSailTexture, makeSeaMaterial, makeSoftTexture,
   makeWakeTexture, makeWakeFadeTexture, waveFlag, buildWheel, WHEEL_RADIUS, type SailRig,
 } from './PirateModels';
 
@@ -45,7 +46,7 @@ const GHOST_RIGGING = 0.12;
 const GHOST_SAILS = 0.22;
 // The sparks (the same spark effect as Tap Race), fiery orange only.
 const FIRE_COLORS: [number, number, number][] = [[1, 0.42, 0.04], [1, 0.52, 0.08], [1, 0.34, 0.02], [1, 0.6, 0.12]];
-const SPLINTER_POOL = 70;
+const SPLINTER_POOL = 800; // (70 at first, then 280: a hit throws out about 2.5 times as many splinters as that, a ship going down even more, and a busy fight has many in the air at once)
 
 interface CannonVis {
   id: string; team: TeamId; slot: number; count: number;
@@ -54,7 +55,11 @@ interface CannonVis {
   yaw: number; pitch: number; // what is drawn (smoothed for other people's cannons)
   litAt: number | null; lastBoomAt: number;
 }
-interface ShipVis { team: TeamId; group: Group; sails: SailRig[]; flag: ReturnType<typeof buildFlag>; cannons: Map<string, CannonVis>; wakeTextures: Texture[]; ghost: { rigging: MeshStandardMaterial; sails: MeshStandardMaterial[] } }
+interface ShipVis { hull: Mesh; holes: Mesh[]; team: TeamId; group: Group; sails: SailRig[]; flag: ReturnType<typeof buildFlag>; cannons: Map<string, CannonVis>; wakeTextures: Texture[]; ghost: { rigging: MeshStandardMaterial; sails: MeshStandardMaterial[] } }
+const NPC_COLORS: Record<NpcKind, string> = { small: '#4aa3df', medium: '#43b581', large: '#e55a4e' };
+const NPC_SINK_MS = 2800; // a sunk merchant ship goes down over this long
+interface NpcKit { hull: MeshStandardMaterial; deck: MeshStandardMaterial; fit: MeshStandardMaterial; rig: MeshStandardMaterial; geos: { hull: BufferGeometry; deck: BufferGeometry; fit: BufferGeometry; rig: BufferGeometry }; texture: CanvasTexture; color: string }
+interface NpcActor { hull: Mesh; holes: Mesh[]; key: string; team: TeamId; npc: NpcShip; group: Group; sails: SailRig[]; flag: ReturnType<typeof buildFlag>; sunkFx: boolean; tag: Sprite | null; tagAge: number }
 interface Splinter { mesh: Mesh; vel: Vector3; spin: Vector3; age: number; life: number; size: number }
 interface Puff { sprite: Sprite; mat: SpriteMaterial; vel: Vector3; age: number; life: number; s0: number; s1: number; grav: number; drag: number; alpha: number }
 
@@ -91,6 +96,18 @@ export class PirateScene {
   /** The whale's three visits are drawn from the view's schedule; the review page turns this off and drives its own. */
   whaleEnabled = true;
   private whale!: WhaleActor;
+  private banks: { sprite: Sprite; mat: SpriteMaterial; x: number; y: number; z: number; phase: number; base: number }[] = []; // the thick fog banks at the ends of the merchant lanes
+  private fog!: Fog; // the storm's mist: it is what hides the merchant ships' setting out (see updateFog)
+  private hemi!: HemisphereLight;
+  private skyUniforms = { uFlash: { value: 0 } };
+  private flash = 0;
+  private nextFlashAt = 6;
+  private rain!: { lines: LineSegments; geo: BG; drops: Float32Array };
+  private npcKits: Partial<Record<NpcKind, NpcKit>> = {};
+  private npcActors = new Map<string, NpcActor>(); // the merchant ships in view, by `${team}:${id}`
+  /** The winning sequence: the losing team's ship sinks from `startAt` (server ms). */
+  private sink: { startAt: number; team: TeamId | null } | null = null;
+  private sinkSplashAt = 0;
   private whaleHeard = new Set<string>(); // which of the whale's sounds have played
   get world() { return this.scene; }
   get cam() { return this.camera; }
@@ -109,13 +126,15 @@ export class PirateScene {
     this.renderer = new WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     container.appendChild(this.renderer.domElement);
-    this.disposables.push(this.renderer, this.soft);
+    this.disposables.push(this.renderer, this.soft, this.holeGeo);
     this.sea = makeSeaMaterial();
     this.disposables.push(this.sea);
     this.buildWorld();
     this.ships.yellow = this.buildShip('yellow');
     this.ships.purple = this.buildShip('purple');
     this.whale = new WhaleActor(this.scene);
+    this.buildRain();
+    this.buildFogBanks();
     this.buildBalls();
     this.buildPuffs();
     this.buildSplinters();
@@ -135,6 +154,8 @@ export class PirateScene {
     for (const team of ['yellow', 'purple'] as const) this.syncCannons(this.ships[team], view);
   }
   setSecondsLeft(secondsLeft: number) { this.clock.update(secondsLeft); }
+  /** The winning sequence: from `startAt` (server ms) the losing team's ship sinks (null team: a draw, nobody sinks). Pass null to clear. */
+  setSink(sink: { startAt: number; team: TeamId | null } | null) { this.sink = sink; }
   /** Whose cannon the camera looks along (a player: their own; a spectator: the one they follow), or at the end the winning ship (null team = a draw: both ships). */
   setCameraView(view: { targetId: string | null; winner?: boolean; winnerTeam?: TeamId | null }) {
     this.winner = { on: !!view.winner, team: view.winnerTeam ?? null };
@@ -160,18 +181,22 @@ export class PirateScene {
   // ---------- the world ----------
 
   private buildWorld() {
-    const sky = new Color('#bfe1ee');
+    // A STORM: a heavy grey sky, dark clouds, a mist that closes in (the merchant ships set out from inside it, so nobody sees one appear), rain and the odd flash of lightning.
+    const sky = new Color('#8d9aa5');
     this.scene.background = sky;
-    this.scene.fog = new Fog(sky, 140, 420);
-    this.scene.add(new HemisphereLight(0xffffff, 0x6fa2c0, 1.5));
-    const sun = new DirectionalLight(0xfff0cf, 2.4);
+    this.fog = new Fog(sky, 28, 100);
+    this.scene.fog = this.fog;
+    this.hemi = new HemisphereLight(0xe8eef4, 0x4f6a7c, 1.05);
+    this.scene.add(this.hemi);
+    const sun = new DirectionalLight(0xdfe8f0, 1.3);
     sun.position.set(60, 90, 40);
     this.scene.add(sun);
     // The sky: a dome that goes from deep blue overhead to pale at the horizon.
     const dome = new Mesh(new SphereGeometry(700, 24, 16), new ShaderMaterial({
       side: BackSide, depthWrite: false, fog: false,
       vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: 'varying vec3 vP; void main(){ float h = clamp(normalize(vP).y, 0.0, 1.0); vec3 c = mix(vec3(0.75,0.88,0.94), vec3(0.22,0.5,0.82), pow(h, 0.55)); gl_FragColor = vec4(c, 1.0); }',
+      uniforms: this.skyUniforms,
+      fragmentShader: 'uniform float uFlash; varying vec3 vP; void main(){ float h = clamp(normalize(vP).y, 0.0, 1.0); vec3 c = mix(vec3(0.553,0.604,0.647), vec3(0.2,0.24,0.3), pow(h, 0.45)); c += uFlash * vec3(0.55,0.6,0.7); gl_FragColor = vec4(c, 1.0); }',
     }));
     this.scene.add(dome);
     // The sea.
@@ -179,18 +204,113 @@ export class PirateScene {
     sea.frustumCulled = false;
     this.scene.add(sea);
     // Clouds drifting past (towards the stern, like the sea): flat white puffs, part of the feeling of sailing.
-    const cloudMat = new MeshBasicMaterial({ color: '#ffffff', fog: false });
+    const cloudMat = new MeshBasicMaterial({ color: '#66707a', fog: false });
     this.disposables.push(cloudMat);
     const ball = new SphereGeometry(1, 8, 6);
     this.disposables.push(ball);
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < 34; i++) {
       const cloud = new Group();
       const n = 4 + Math.floor(Math.random() * 3);
       for (let k = 0; k < n; k++) { const puff = new Mesh(ball, cloudMat); puff.scale.set(8 + Math.random() * 8, 3 + Math.random() * 2.5, 6 + Math.random() * 5); puff.position.set((k - n / 2) * 9, Math.random() * 2, (Math.random() - 0.5) * 6); cloud.add(puff); }
-      cloud.position.set((Math.random() - 0.5) * 800, 70 + Math.random() * 50, (Math.random() - 0.5) * 700);
+      cloud.position.set((Math.random() - 0.5) * 800, 55 + Math.random() * 40, (Math.random() - 0.5) * 700);
       this.scene.add(cloud);
       this.clouds.push(cloud);
     }
+  }
+
+  // ---------- the storm ----------
+
+  /**
+   * The SECOND fog, for the merchant ships: a thick bank at each end of each lane (from FOG_BANK_FROM out to FOG_BANK_TO either way), made of many big soft puffs. A merchant ship sets out from deep inside
+   * the bank at one end, comes out of it, sails along its lane and goes into the bank at the other end, so nobody ever sees one appear or vanish. The banks drift a little, and thin away when the fight begins.
+   */
+  private buildFogBanks() {
+    const mat0 = (opacity: number) => new SpriteMaterial({ map: this.soft, color: '#b4bec6', transparent: true, depthWrite: false, opacity });
+    for (const team of ['yellow', 'purple'] as const) for (const end of [-1, 1]) {
+      for (let i = 0; i < 56; i++) {
+        const mat = mat0(0.92);
+        const sprite = new Sprite(mat);
+        const x = end * (FOG_BANK_FROM + 14 + Math.random() * (FOG_BANK_TO - FOG_BANK_FROM - 14)), z = poolZ(team) + (Math.random() - 0.5) * 48, y = 2 + Math.random() * 24; // (wide enough to cover all three inner lanes)
+        sprite.position.set(x, y, z);
+        sprite.scale.setScalar(26 + Math.random() * 20);
+        this.scene.add(sprite);
+        this.banks.push({ sprite, mat, x, y, z, phase: Math.random() * 6.28, base: 0.9 });
+      }
+      // the front of the bank: a few more along its inner edge, so the edge is thick too
+      for (let i = 0; i < 8; i++) {
+        const mat = mat0(0.9);
+        const sprite = new Sprite(mat);
+        const x = end * (FOG_BANK_FROM + 6 + Math.random() * 8), z = poolZ(team) + (Math.random() - 0.5) * 44, y = 3 + Math.random() * 18;
+        sprite.position.set(x, y, z);
+        sprite.scale.setScalar(24 + Math.random() * 12);
+        this.scene.add(sprite);
+        this.banks.push({ sprite, mat, x, y, z, phase: Math.random() * 6.28, base: 0.85 });
+      }
+    }
+  }
+  private updateFogBanks(view: PirateBroadsideView, t: number) {
+    // They thin away over a few seconds once the fight begins (the merchant ships are gone by then).
+    const gone = view.npcSeconds > 0 ? MathUtils.clamp((t - view.npcSeconds) / 4, 0, 1) : 1;
+    const arrived = this.introFactor() < 1 ? ease(MathUtils.clamp(this.introFactor() * 1.4 - 0.4, 0, 1)) : 1; // (they are not there in the opening view from outside the lanes: they would block it)
+    for (const b of this.banks) {
+      b.sprite.visible = gone < 1;
+      if (!b.sprite.visible) continue;
+      b.sprite.position.set(b.x + Math.sin(this.time * 0.15 + b.phase) * 3, b.y + Math.sin(this.time * 0.3 + b.phase) * 0.8, b.z);
+      b.mat.opacity = b.base * (1 - gone) * arrived;
+    }
+  }
+
+  /** Rain: streaks that fall in a box round the camera (wrapping, so it rains wherever you look). */
+  private buildRain() {
+    const N = 900;
+    const geo = new BG();
+    const drops = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) { drops[i * 3] = (Math.random() - 0.5) * 90; drops[i * 3 + 1] = Math.random() * 50; drops[i * 3 + 2] = (Math.random() - 0.5) * 90; }
+    geo.setAttribute('position', new Float32BufferAttribute(new Float32Array(N * 6), 3));
+    const mat = new LineBasicMaterial({ color: '#cdd8df', transparent: true, opacity: 0.32, fog: false, depthWrite: false });
+    const lines = new LineSegments(geo, mat);
+    lines.frustumCulled = false;
+    this.scene.add(lines);
+    this.disposables.push(geo, mat);
+    this.rain = { lines, geo, drops };
+  }
+  private updateRain(dt: number) {
+    const { geo, drops } = this.rain, pos = geo.getAttribute('position') as Float32BufferAttribute, c = this.camera.position;
+    for (let i = 0; i < drops.length / 3; i++) {
+      drops[i * 3 + 1] -= 46 * dt; drops[i * 3] -= 9 * dt; // (it falls, blown a little towards the stern)
+      if (drops[i * 3 + 1] < 0) { drops[i * 3 + 1] += 50; drops[i * 3] = (Math.random() - 0.5) * 90; drops[i * 3 + 2] = (Math.random() - 0.5) * 90; }
+      const x = c.x + drops[i * 3], y = c.y - 18 + drops[i * 3 + 1], z = c.z + drops[i * 3 + 2];
+      pos.setXYZ(i * 2, x, y, z); pos.setXYZ(i * 2 + 1, x + 0.18, y + 1.5, z);
+    }
+    pos.needsUpdate = true;
+  }
+  /** A flash of lightning on cue (the whale's splash): one bright flash and a quick second flicker. Only a picture, there is no bolt. */
+  private strike() {
+    this.flash = 1.3;
+    this.nextFlashAt = Math.max(this.nextFlashAt, 4); // (no random flash right on top of it)
+    setTimeout(() => { this.flash = Math.max(this.flash, 0.9); }, 130);
+  }
+  /** The odd flash of lightning (now and then, twice in a flicker): the sky and the light jump bright for a moment. Only a picture. */
+  private updateLightning(dt: number) {
+    this.nextFlashAt -= dt;
+    if (this.nextFlashAt <= 0) { this.flash = 1; this.nextFlashAt = 7 + Math.random() * 9; if (Math.random() < 0.5) setTimeout(() => { this.flash = Math.max(this.flash, 0.7); }, 140); }
+    this.flash = Math.max(0, this.flash - dt * 5);
+    this.skyUniforms.uFlash.value = this.flash * 0.7;
+    this.hemi.intensity = 1.05 + this.flash * 1.6;
+  }
+  /**
+   * The mist: thick enough that the far ends of the merchant ships' lanes (95 either way along the lane, 100 from a cannon) are lost in it, so a ship sails out of the mist and back into it and is never
+   * seen to appear. It thins once the fight begins (the ships close in on each other) and opens right out for the opening view and the winning sequence, when the camera is far away.
+   */
+  private updateFog(view: PirateBroadsideView, t: number, dt: number) {
+    let near = 28, far = 100;
+    if (view.npcSeconds <= 0) far = 170;
+    else if (t > view.npcSeconds) { const u = MathUtils.clamp((t - view.npcSeconds) / (PVP_CLOSE_SECONDS + 4), 0, 1); far = 100 + 80 * ease(u); } // (the mist lifts for the fight)
+    if (this.winner.on) { near = 80; far = 360; }
+    else if (this.introFactor() < 1) { const e = ease(this.introFactor()); near = 100 + (near - 100) * e; far = 420 + (far - 420) * e; }
+    const k = 1 - Math.exp(-4 * dt);
+    this.fog.near += (near - this.fog.near) * k; this.fog.far += (far - this.fog.far) * k;
+    this.sea.uniforms.uFogNear.value = this.fog.near; this.sea.uniforms.uFogFar.value = this.fog.far;
   }
 
   // ---------- a ship ----------
@@ -214,8 +334,8 @@ export class PirateScene {
       const upper = buildSail(sailTexture, x + 0.2, 12.5, MAST_HEIGHTS[i] - 0.9 - 12.5, i * 1.7 + 0.9 + (team === 'yellow' ? 0 : 1));
       for (const s of [lower, upper]) { group.add(s.mesh); sails.push(s); track(s.geometry); }
     });
-    const flag = buildFlag(color);
-    flag.mesh.position.set(0.2, MAST_HEIGHTS[1] + 0.2, 0);
+    const flag = buildJollyRoger(color); // (the player ships fly the Jolly Roger; the merchant ships a plain pennant)
+    flag.mesh.position.set(0.2, MAST_HEIGHTS[1] - 1.0, 0);
     group.add(flag.mesh);
     track(flag.geometry);
     // Foam streaming along each side of the hull, towards the stern.
@@ -231,7 +351,7 @@ export class PirateScene {
     }
     // (the wakes live in the ship's group so they rock with it; the water is never far from the hull)
     this.scene.add(group);
-    return { team, group, sails, flag, cannons: new Map(), wakeTextures: [wakeTexture], ghost: { rigging: riggingMat, sails: sails.map((s) => s.mesh.material as MeshStandardMaterial) } };
+    return { hull, holes: [], team, group, sails, flag, cannons: new Map(), wakeTextures: [wakeTexture], ghost: { rigging: riggingMat, sails: sails.map((s) => s.mesh.material as MeshStandardMaterial) } };
   }
 
   private cannonGeos: ReturnType<typeof this.makeCannonGeos> | null = null;
@@ -311,20 +431,22 @@ export class PirateScene {
   private buildSplinters() {
     const shard = new BoxGeometry(0.07, 0.05, 0.75).translate(0, 0, 0);
     const chunk = new BoxGeometry(0.16, 0.09, 0.4);
+    const plank = new BoxGeometry(0.13, 0.07, 1.5); // (a long torn plank)
     const colors = ['#c79a63', '#a87a48', '#6b4426', '#8a5a35', '#d8b27a'];
-    const mats = colors.map((color) => new MeshStandardMaterial({ color, roughness: 0.9, flatShading: true }));
-    this.disposables.push(shard, chunk, ...mats);
+    const mats = colors.map((color) => new MeshStandardMaterial({ color, roughness: 0.9, flatShading: true, fog: false })); // (no mist on them: a hit on a far ship still shows its splinters)
+    this.disposables.push(shard, chunk, plank, ...mats);
     for (let i = 0; i < SPLINTER_POOL; i++) {
-      const mesh = new Mesh(i % 4 === 0 ? chunk : shard, mats[i % mats.length]);
+      const mesh = new Mesh(i % 7 === 0 ? plank : i % 4 === 0 ? chunk : shard, mats[i % mats.length]);
       mesh.visible = false;
       this.scene.add(mesh);
       this.splinters.push({ mesh, vel: new Vector3(), spin: new Vector3(), age: 99, life: 1, size: 1 });
     }
   }
-  private splinter(at: Vector3, vel: Vector3) {
-    const sp = this.splinters.find((q) => q.age >= q.life);
-    if (!sp) return;
-    sp.age = 0; sp.life = this.rand(0.9, 1.6); sp.size = this.rand(0.7, 1.5);
+  private splinter(at: Vector3, vel: Vector3, boost = 1) {
+    // A free one (its life is over), or, when every one is in the air, the one nearest the end of its life: a hit always gets its burst.
+    let sp = this.splinters.find((q) => q.age >= q.life);
+    if (!sp) { sp = this.splinters[0]; for (const q of this.splinters) if (q.age / q.life > sp.age / sp.life) sp = q; }
+    sp.age = 0; sp.life = this.rand(0.9, 1.6) * Math.min(1.5, 0.8 + boost * 0.2); sp.size = this.rand(0.7, 1.5) * boost;
     sp.vel.copy(vel);
     sp.spin.set(this.rand(-14, 14), this.rand(-14, 14), this.rand(-14, 14));
     sp.mesh.position.copy(at);
@@ -342,7 +464,7 @@ export class PirateScene {
       sp.mesh.rotation.x += sp.spin.x * dt; sp.mesh.rotation.y += sp.spin.y * dt; sp.mesh.rotation.z += sp.spin.z * dt;
       const u = sp.age / sp.life;
       sp.mesh.scale.setScalar(sp.size * (u < 0.7 ? 1 : (1 - u) / 0.3)); // (they shrink away at the end)
-      if (sp.mesh.position.y < 0.1) sp.mesh.visible = false; // (into the sea)
+      if (sp.mesh.position.y < 0.1) { sp.mesh.visible = false; sp.age = sp.life; } // (into the sea: it is free again for the next hit. Leaving its age short of its life lost it for good)
     }
   }
 
@@ -384,9 +506,14 @@ export class PirateScene {
     for (let i = 0; i < 18; i++) this.puff(at, new Vector3(this.rand(-3, 3), this.rand(5, 10), this.rand(-3, 3)), { life: this.rand(0.8, 1.3), s0: 0.8, s1: 1.8, color: '#eaf6ff', grav: 16, alpha: 0.9 });
     for (let i = 0; i < 6; i++) this.puff(at, new Vector3(this.rand(-1.5, 1.5), this.rand(0.5, 2), this.rand(-1.5, 1.5)), { life: 1.2, s0: 1.5, s1: 5, color: '#f4fbff', alpha: 0.55, drag: 1.5 });
   }
-  private hitBurst(at: Vector3) {
+  /** A hit: a flash, wood splinters and smoke. `wood` scales the splinters (a hit on a ship throws out far more than the spray of a ball on the whale). */
+  /** How many splinters a hit throws, before the `wood` scale (a hit on a ship is 2.6 x this, a ship sinking 3.5 x this). Public so the tuning page can change it live. */
+  splinterBase = 10;
+  private hitBurst(at: Vector3, wood = 1) {
     this.puff(at, new Vector3(), { life: 0.25, s0: 3, s1: 7, color: '#ffd27a', additive: true });
-    for (let i = 0; i < 26; i++) this.splinter(at, new Vector3(this.rand(-7, 7), this.rand(1.5, 9), this.rand(-7, 7))); // wood splinters fly out of the hit
+    // Wood splinters fly out of the hit, some further and faster than others. A hit far away (the other ship in the fight) throws bigger, faster pieces, so they can still be seen from there.
+    const far = MathUtils.clamp(at.distanceTo(this.camera.position) / 22, 1, 4);
+    for (let i = 0; i < Math.round(this.splinterBase * wood); i++) this.splinter(at, new Vector3(this.rand(-9, 9), this.rand(1.5, 12), this.rand(-9, 9)).multiplyScalar((i % 3 === 0 ? 1.3 : 1) * Math.sqrt(far)), far);
     for (let i = 0; i < 6; i++) this.puff(at, new Vector3(this.rand(-1.5, 1.5), this.rand(1, 3), this.rand(-1.5, 1.5)), { life: this.rand(1.2, 1.9), s0: 1.6, s1: 5, color: '#6b6e75', alpha: 0.7, drag: 0.8 });
   }
   /** Throw some sparks (the Tap Race spark effect, fiery orange only) from a point: `count` is per second for a steady source, called once per frame with a share of it. */
@@ -440,12 +567,17 @@ export class PirateScene {
   private update(dt: number) {
     const view = this.latest;
     this.sea.uniforms.uTime.value = this.time;
-    this.sea.uniforms.uFog.value.set('#bfe1ee');
+    this.sea.uniforms.uFog.value.set('#8d9aa5');
+    this.updateLightning(dt);
     for (const c of this.clouds) { c.position.x -= 5 * dt; if (c.position.x < -420) c.position.x += 840; } // (clouds stream past too)
     if (!view) return;
     const t = (this.serverNow() - view.startsAt) / 1000; // the round's clock: the ships' rocking is a function of it
-    for (const team of ['yellow', 'purple'] as const) this.poseShip(this.ships[team], t);
+    for (const team of ['yellow', 'purple'] as const) this.poseShip(this.ships[team], t, view);
     for (const team of ['yellow', 'purple'] as const) this.ships[team].group.updateMatrixWorld(true);
+    this.updateNpcs(view, t, dt);
+    this.updateSink(dt);
+    this.updateFog(view, t, dt);
+    this.updateFogBanks(view, t);
     this.updateCannons(view, dt);
     this.updateShots(view, dt);
     this.updatePuffs(dt);
@@ -454,13 +586,21 @@ export class PirateScene {
     this.updateGhosts();
     this.updateWhale(view, t);
     this.updateCamera(view, dt);
+    this.updateRain(dt);
   }
 
-  private poseShip(ship: ShipVis, t: number) {
-    const pose = shipPose(ship.team, t);
+  /** How far down the sinking sequence is for this ship (0 = afloat .. 1 = under): only the LOSING team's ship, once the winning sequence has begun. */
+  private sinkOf(team: TeamId): number {
+    if (!this.sink || this.sink.team !== team) return 0;
+    const p = MathUtils.clamp((this.serverNow() - this.sink.startAt) / (PIRATE_SINK_SECONDS * 1000), 0, 1);
+    return p * p;
+  }
+  private poseShip(ship: ShipVis, t: number, view: PirateBroadsideView) {
+    const pose = shipPose(ship.team, t, view.npcSeconds);
     const side = sideOf(ship.team);
-    ship.group.position.set(0, pose.heave, -side * pose.lane); // (the ships drift closer and further apart)
-    ship.group.rotation.set(pose.roll, pose.yaw, pose.pitch); // (order YZX)
+    const sunk = this.sinkOf(ship.team);
+    ship.group.position.set(0, pose.heave - 26 * sunk, -side * pose.lane); // (the ships drift closer and further apart; a ship that is sinking goes down)
+    ship.group.rotation.set(pose.roll + side * 0.9 * sunk, pose.yaw, pose.pitch + 0.45 * sunk); // (order YZX; a sinking ship heels over and goes down stern first)
     for (const s of ship.sails) billowSail(s, this.time);
     waveFlag(ship.flag, this.time);
     for (const tex of ship.wakeTextures) tex.offset.x = (this.time * 0.3) % 1; // the foam streams towards the stern (about 15 units a second)
@@ -530,7 +670,107 @@ export class PirateScene {
     if (kind === 'blow') once('spout', WHALE_TUNING.blowSeconds * WHALE_TUNING.blowAt, () => audio.playFlat(whaleSpout, 0.5));
     if (kind === 'breach') {
       once('rumble', 0, () => audio.playFlat(whaleRumble, 0.7, 0.4)); // (builds with the growing screen shake)
-      once('splash', BREACH.enter, () => audio.playFlat(whaleSplash, 0.8));
+      once('splash', BREACH.enter, () => { audio.playFlat(whaleSplash, 0.8); this.strike(); }); // (the splash is the moment of impact: a flash of lightning goes with it)
+    }
+  }
+
+  // ---------- the merchant ships ----------
+
+  /** The shared pieces of one kind of merchant ship (the player ship's own models, with 1, 2 or 3 masts): built once, and every ship of the kind shares them. */
+  private npcKit(kind: NpcKind): NpcKit {
+    let kit = this.npcKits[kind];
+    if (kit) return kit;
+    const color = NPC_COLORS[kind], spec = NPC_KINDS[kind];
+    const deckBuilt = buildDeck();
+    const geos = { hull: buildHull(color), deck: deckBuilt.geometry, fit: buildFittings('yellow', color), rig: buildRigging(spec.masts, spec.mastHeights) };
+    const texture = makeSailTexture(color);
+    kit = {
+      geos, texture, color,
+      hull: new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, side: DoubleSide }),
+      deck: new MeshStandardMaterial({ map: deckBuilt.texture, roughness: 0.9 }),
+      fit: new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85 }),
+      rig: new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85 }),
+    };
+    this.disposables.push(...Object.values(geos), texture, deckBuilt.texture, kit.hull, kit.deck, kit.fit, kit.rig);
+    this.npcKits[kind] = kit;
+    return kit;
+  }
+  private makeNpc(npc: NpcShip, team: TeamId): NpcActor {
+    const kit = this.npcKit(npc.kind), spec = NPC_KINDS[npc.kind];
+    const group = new Group();
+    group.rotation.order = 'YZX';
+    group.scale.setScalar(spec.scale);
+    const hull = new Mesh(kit.geos.hull, kit.hull);
+    group.add(hull, new Mesh(kit.geos.deck, kit.deck), new Mesh(kit.geos.fit, kit.fit), new Mesh(kit.geos.rig, kit.rig));
+    const sails: SailRig[] = [];
+    spec.masts.forEach((x, i) => {
+      const lower = buildSail(kit.texture, x + 0.2, 7.3, 4.7, i * 1.7 + npc.id);
+      const upper = buildSail(kit.texture, x + 0.2, 12.5, spec.mastHeights[i] - 0.9 - 12.5, i * 1.7 + 0.9 + npc.id);
+      for (const sl of [lower, upper]) { group.add(sl.mesh); sails.push(sl); }
+    });
+    const flag = buildFlag(kit.color);
+    flag.mesh.position.set(spec.masts[0] + 0.2, spec.mastHeights[0] + 0.2, 0);
+    group.add(flag.mesh);
+    this.scene.add(group);
+    return { hull, holes: [], key: `${team}:${npc.id}`, team, npc, group, sails, flag, sunkFx: false, tag: null, tagAge: 0 };
+  }
+  private removeNpc(a: NpcActor) {
+    this.scene.remove(a.group);
+    for (const sl of a.sails) { sl.geometry.dispose(); (sl.mesh.material as MeshStandardMaterial).dispose(); }
+    a.flag.geometry.dispose(); (a.flag.mesh.material as MeshStandardMaterial).dispose();
+    if (a.tag) { this.scene.remove(a.tag); disposeNameTag(a.tag); }
+    this.npcActors.delete(a.key);
+  }
+  /** The merchant ships sail by in each team's lane (where they are is a function of the clock); one that has been sunk goes down over a few seconds, with a splash and the points it earned floating up. */
+  private updateNpcs(view: PirateBroadsideView, t: number, dt: number) {
+    const now = this.serverNow();
+    const seen = new Set<string>();
+    for (const n of view.npcs) for (const team of ['yellow', 'purple'] as const) {
+      const pose = npcPose(n, team, t), st = n.state[team];
+      const sunkP = st.sunkAt === null ? 0 : (now - st.sunkAt) / NPC_SINK_MS;
+      if (!pose.live || sunkP >= 1) continue;
+      const key = `${team}:${n.id}`;
+      seen.add(key);
+      let a = this.npcActors.get(key);
+      if (!a) { a = this.makeNpc(n, team); this.npcActors.set(key, a); }
+      const e = Math.max(0, sunkP) ** 2;
+      const rock = 0.04 * Math.sin(this.time * 1.1 + n.id * 1.7) * (1 - e), pitch = 0.03 * Math.sin(this.time * 0.8 + n.id);
+      a.group.position.set(pose.x, 0.25 * Math.sin(this.time * 1.3 + n.id) - 14 * e, pose.z);
+      a.group.rotation.set(rock + 0.8 * e, pose.yaw, pitch + 0.3 * e); // (order YZX)
+      for (const sl of a.sails) billowSail(sl, this.time);
+      waveFlag(a.flag, this.time);
+      if (st.sunkAt !== null && !a.sunkFx) {
+        a.sunkFx = true;
+        if (now - st.sunkAt < 1500) { // (not for someone who joins later)
+          const at = new Vector3(pose.x, 1, pose.z);
+          this.splash(at); this.hitBurst(at.clone().setY(4), st.byWhale ? 0 : 3.5); // (a ship the whale sank breaks up in spray; one the crews sank splinters)
+          if (!st.byWhale) audio.playFlat(whaleSplash, 0.4, 0, 0.5);
+          if (!st.byWhale) {
+          const points = NPC_KINDS[n.kind].points;
+          a.tag = createNameTag(`+${points}`, TEAM_COLOR[team]);
+          a.tag.scale.set(6, 1.5, 1);
+          a.tag.position.set(pose.x, 9, pose.z);
+          this.scene.add(a.tag);
+          }
+        }
+      }
+      if (a.tag) { a.tagAge += dt; a.tag.position.y = 9 + a.tagAge * 3; (a.tag.material as SpriteMaterial).opacity = Math.max(0, 1 - Math.max(0, a.tagAge - 1.5) / 1.5); }
+    }
+    for (const [key, a] of [...this.npcActors]) if (!seen.has(key)) this.removeNpc(a);
+  }
+  /** The winning sequence: the losing ship goes down in a boil of spray and bubbles, with a big splash as the masts go under. */
+  private updateSink(dt: number) {
+    if (!this.sink || !this.sink.team) return;
+    const p = MathUtils.clamp((this.serverNow() - this.sink.startAt) / (PIRATE_SINK_SECONDS * 1000), 0, 1);
+    if (p <= 0 || p >= 1) return;
+    const ship = this.ships[this.sink.team];
+    this.sinkSplashAt -= dt;
+    if (this.sinkSplashAt <= 0) {
+      this.sinkSplashAt = 0.28;
+      const world = ship.group.localToWorld(new Vector3(this.rand(-14, 14), 0, this.rand(-4, 4)));
+      world.y = 0.3;
+      this.splash(world);
+      if (p > 0.15 && p < 0.9) this.puff(world, new Vector3(this.rand(-1, 1), this.rand(2, 4), this.rand(-1, 1)), { life: 1.6, s0: 2, s1: 7, color: '#dfeaf2', alpha: 0.6, drag: 1.5 });
     }
   }
 
@@ -581,20 +821,71 @@ export class PirateScene {
   }
 
   private landEffects(s: PirateShotView, myTeam: TeamId | null) {
-    if (s.hit && s.hitLocal) {
+    if (s.hit && s.hitLocal && s.npc !== null) { // a merchant ship in the shooter's lane
+      const actor = this.npcActors.get(`${s.team}:${s.npc}`);
+      if (actor) { actor.group.updateMatrixWorld(true); const at = actor.group.localToWorld(v3(s.hitLocal)); this.hitBurst(at, 2.6); this.addHole(actor.group, actor.hull, actor.holes, at, s, s.hitLocal[1]); audio.playFlat(shipHit, 0.5, 0, 0.6); }
+    } else if (s.hit && s.hitLocal) {
       const enemy = this.ships[enemyOf(s.team)];
+      enemy.group.updateMatrixWorld(true);
       const at = enemy.group.localToWorld(v3(s.hitLocal));
-      this.hitBurst(at);
+      this.hitBurst(at, 2.6);
+      this.addHole(enemy.group, enemy.hull, enemy.holes, at, s, s.hitLocal[1]);
       const onMyShip = myTeam !== null && enemyOf(s.team) === myTeam;
       audio.playFlat(onMyShip ? hitReceived : shipHit, onMyShip ? 0.9 : 0.55, 0, onMyShip ? 1 : 0.6); // (a ball hitting your own ship has its own, more dramatic sound)
       if (onMyShip) this.shake = Math.max(this.shake, SHAKE_HIT_RECEIVED); // (a hit on your ship: half the shake of firing your own cannon)
     } else if (s.blocked) { // it struck the leaping whale: a burst of spray where it hit
-      this.hitBurst(v3(s.blocked));
+      this.hitBurst(v3(s.blocked), 0); // (the whale: spray and smoke only, no wood)
       audio.playFlat(whaleBlocked, 0.5, 0, 0.6);
     } else if (s.splash) {
       this.splash(v3(s.splash));
       audio.playFlat(seaSplash, 0.4, 0, 0.5);
     }
+  }
+
+  private holeGeo = new CircleGeometry(0.62, 14);
+  private holeMat: MeshBasicMaterial | null = null;
+  private raycaster = new Raycaster();
+  /** The hole a cannonball leaves: a dark ragged sticker on the HULL where it went in (never on a mast, sail, cannon or the rail). It stays for the rest of the round. */
+  private holeMaterial(): MeshBasicMaterial {
+    if (this.holeMat) return this.holeMat;
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d')!;
+    const ragged = (radius: number, fill: string, jag: number) => {
+      g.beginPath();
+      for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2, r = radius * (1 - jag * (i % 2 ? 0.5 : 0) - Math.random() * jag * 0.5); g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); }
+      g.closePath(); g.fillStyle = fill; g.fill();
+    };
+    ragged(60, '#b98a55', 0.35); // the raw, splintered wood round the edge
+    ragged(46, '#4a2c16', 0.25);
+    ragged(34, '#0c0704', 0.2); // and the dark hole itself
+    const texture = new CanvasTexture(c); texture.colorSpace = SRGBColorSpace;
+    this.disposables.push(texture);
+    this.holeMat = new MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    this.disposables.push(this.holeMat);
+    return this.holeMat;
+  }
+  private addHole(group: Group, hull: Mesh, holes: Mesh[], hitWorld: Vector3, s: PirateShotView, hitLocalY: number) {
+    if (hitLocalY > RAIL_Y + 0.6) return; // (it struck a mast or a sail, not the hull)
+    const tau = (s.endAt - s.launchAt) / 1000;
+    const dir = new Vector3(s.v0[0] + SEA_DRIFT * tau, s.v0[1] - GRAVITY * tau, s.v0[2]).normalize(); // (the way the ball was going as it arrived)
+    group.updateMatrixWorld(true);
+    this.raycaster.set(hitWorld.clone().addScaledVector(dir, -5), dir);
+    this.raycaster.far = 14;
+    const hit = this.raycaster.intersectObject(hull, false)[0];
+    if (!hit || !hit.face) return;
+    const local = group.worldToLocal(hit.point.clone());
+    if (local.y > RAIL_Y - 0.9 || local.y < 0.4) return; // (not on the rail, and not under the waterline)
+    const normal = hit.face.normal.clone();
+    const dirLocal = dir.clone().transformDirection(group.matrixWorld.clone().invert());
+    if (normal.dot(dirLocal) > 0) normal.negate();
+    const hole = new Mesh(this.holeGeo, this.holeMaterial());
+    hole.position.copy(local).addScaledVector(normal, 0.05);
+    hole.quaternion.setFromUnitVectors(new Vector3(0, 0, 1), normal);
+    hole.rotateZ(Math.random() * Math.PI * 2);
+    hole.scale.setScalar(0.8 + Math.random() * 0.5);
+    group.add(hole);
+    holes.push(hole);
+    if (holes.length > 40) group.remove(holes.shift()!); // (the oldest are patched up: no more than 40 on a ship)
   }
 
   /** The people on a ship see through its masts, yards and sails (while looking out of their own cannon); the ship across the water is always solid. */
@@ -618,7 +909,8 @@ export class PirateScene {
   // ---------- the camera ----------
 
   private overviewPose(): { pos: Vector3; quat: Quaternion } {
-    const pos = new Vector3(-58, 22, 0);
+    const far = this.latest && this.latest.npcSeconds > 0; // (with the ships far apart, the overview is from further back)
+    const pos = far ? new Vector3(-(FAR_LANE * 2 + 18), 38, 0) : new Vector3(-58, 22, 0);
     const m = new Matrix4().lookAt(pos, new Vector3(0, 6, 0), new Vector3(0, 1, 0));
     return { pos, quat: new Quaternion().setFromRotationMatrix(m) };
   }
@@ -648,9 +940,9 @@ export class PirateScene {
       // The winner moment: the camera glides to the outer side of the winning ship (so you see its flag and sails), or, on a draw, pulls back to see both ships.
       if (this.winner.team) {
         const side = sideOf(this.winner.team);
-        const lane = shipPose(this.winner.team, (this.serverNow() - view.startsAt) / 1000).lane;
-        pos = new Vector3(8, 11, -side * (lane + 30));
-        quat = new Quaternion().setFromRotationMatrix(new Matrix4().lookAt(pos, new Vector3(0, 8, -side * lane), new Vector3(0, 1, 0)));
+        const lane = shipPose(this.winner.team, (this.serverNow() - view.startsAt) / 1000, view.npcSeconds).lane;
+        pos = new Vector3(-64, 22, -side * lane * 0.7); // (from in front of both ships, a little to the winner's side: the winning ship stands in the foreground and the losing ship goes down across the water from it)
+        quat = new Quaternion().setFromRotationMatrix(new Matrix4().lookAt(pos, new Vector3(0, 3, side * lane * 0.15), new Vector3(0, 1, 0)));
       } else { const o = this.overviewPose(); pos = o.pos; quat = o.quat; }
       smooth = true;
     } else if (eye && intro < 1) {

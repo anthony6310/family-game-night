@@ -1,0 +1,30 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Sound designer</title>
+<style>
+:root{color-scheme:dark;--bg:#14181d;--card:#1d232a;--line:#2c353f;--fg:#e8edf2;--dim:#8d99a6;--acc:#4da3ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px system-ui,sans-serif;display:grid;grid-template-columns:230px 1fr;min-height:100vh}
+#side{border-right:1px solid var(--line);padding:12px;position:sticky;top:0;height:100vh;overflow:auto}#side h1{font-size:15px;margin:2px 0 10px}
+.ck{float:right;color:#3ddc84;font-weight:700}.item.on .ck{color:#0b3d1f}
+#side{display:flex;flex-direction:column}#list{flex:1}#copybox{position:sticky;bottom:0;background:var(--bg);padding:10px 0 4px;border-top:1px solid var(--line);display:grid;gap:6px}#copybox small{color:var(--dim)}
+.copyall{background:#2a8f4e;border:0;color:#fff;padding:10px;border-radius:6px;font-size:14px;font-weight:600;cursor:pointer}.copyall:disabled{background:#2c353f;color:var(--dim);cursor:default}
+.savebtn{background:#2a8f4e;border:0;color:#fff;padding:9px 16px;border-radius:6px;font-size:14px;font-weight:600;cursor:pointer}.savebtn.done{background:#1e6b39}
+.item{display:block;width:100%;text-align:left;padding:8px 10px;margin:2px 0;border:0;border-radius:6px;background:transparent;color:var(--fg);cursor:pointer;font-size:14px}.item:hover{background:#222a33}.item.on{background:var(--acc);color:#05121f}
+#main{padding:14px 18px 60px;max-width:880px}h2{margin:0}.about{color:var(--dim);margin:2px 0 10px}
+.tabs,.bar{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.tab,.ghost,.go,.x{border:1px solid var(--line);background:var(--card);color:var(--fg);padding:7px 12px;border-radius:6px;cursor:pointer;font-size:13px}.tab.on{border-color:var(--acc);color:var(--acc)}.go{background:var(--acc);border-color:var(--acc);color:#05121f;font-weight:600;font-size:15px;padding:9px 18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:10px 0}.card h3{margin:0 0 6px;font-size:13px;color:var(--dim);font-weight:600}
+.card.noise{border-left:3px solid #6fd3ff}.card.tone{border-left:3px solid #ffb86b}.card.metal{border-left:3px solid #c0c6d0}
+.lh{display:flex;gap:8px;align-items:center;margin-bottom:6px}.kind{font-size:10px;letter-spacing:.08em;color:var(--dim)}.name{flex:1;background:transparent;border:0;border-bottom:1px solid var(--line);color:var(--fg);font-size:14px;padding:3px}.x{padding:3px 8px;font-size:12px;color:#ff8f8f}
+.s{border:1px solid var(--line);background:#12161b;color:var(--fg);padding:3px 10px;border-radius:6px;cursor:pointer;font-size:12px}.s.on{background:#2a8f4e;border-color:#2a8f4e;color:#fff}.card.notsolo{opacity:.55}
+.c{border:1px solid var(--line);background:#12161b;color:var(--fg);padding:3px 10px;border-radius:6px;cursor:pointer;font-size:12px}.ghost:disabled{opacity:.4;cursor:default}
+.m,.r{border:1px solid var(--line);background:#12161b;color:var(--fg);padding:3px 10px;border-radius:6px;cursor:pointer;font-size:12px}.m.on{background:#a33;border-color:#a33;color:#fff}.r:disabled{opacity:.35;cursor:default}
+.card.muted{opacity:.45}.card.muted .name{text-decoration:line-through}
+.row{display:grid;grid-template-columns:170px 1fr 84px;gap:10px;align-items:center;padding:2px 0}.lab{color:var(--dim)}.val{font-variant-numeric:tabular-nums;text-align:right}
+input[type=range]{width:100%}select{background:#0e1114;color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:3px}
+details.many{margin-top:6px;border-top:1px dashed var(--line);padding-top:6px}summary{cursor:pointer;color:var(--dim)}
+  .stick{position:sticky;top:84px;z-index:4;background:var(--bg);padding:6px 0;margin:0}
+#scopebox{position:sticky;top:0;z-index:5;background:var(--bg);padding-bottom:6px}canvas{width:100%;height:70px;border-radius:6px;display:block}
+@media(max-width:700px){body{grid-template-columns:1fr}#side{position:static;height:auto}.row{grid-template-columns:110px 1fr 70px}}
+</style>
+<nav id=side><h1 id=title>Sounds</h1><div id=list></div><div id=copybox></div></nav>
+<div id=main-wrap><div id=scopebox style="padding:10px 18px 0"><canvas id=scope></canvas></div><div id=main></div></div>
+<script src="designer.js"></script>

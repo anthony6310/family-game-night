@@ -18,6 +18,7 @@ export interface Player {
 
 /** Host-controlled session settings. */
 import type { TeamId } from './teams';
+import type { NpcShip } from './pirateNpc';
 
 export interface RoomSettings {
   gameId: GameId | null; // null until the host picks a game
@@ -384,6 +385,11 @@ export interface PirateShotView {
   hitLocal: [number, number, number] | null; // in the enemy ship's own frame
   splash: [number, number, number] | null;
   blocked: [number, number, number] | null; // struck the leaping whale here (the ball is gone and scores nothing)
+  npc: number | null; // the merchant ship it struck (then `hit` is true and `hitLocal` is in THAT ship's own frame, the one in the shooter's lane), or null
+}
+/** One merchant ship of the round's schedule (sailed in both teams' lanes), and how each team is getting on with sinking its own copy. */
+export interface PirateNpcView extends NpcShip {
+  state: Record<TeamId, { hits: number; need: number; sunkAt: number | null; byWhale: boolean }>; // hits so far, hits needed (players in the team + the kind's extra), the server time it sank, and whether it was the whale's splash that sank it (then nobody scored for it)
 }
 /** One cannon (one player) in Broadside Battle. */
 export interface PiratePlayerView {
@@ -394,7 +400,7 @@ export interface PiratePlayerView {
   wickAt: number | null; // server time the wick was lit (it burns WICK_MS), or null
   launchAt: number | null; // server time it will fire (wickAt + WICK_MS)
   readyAt: number; // server time it can be fired again
-  hits: number;
+  hits: number; // points this cannon has earned: the points of the merchant ships it sank, plus every hit it landed on the enemy ship in the fight
 }
 /** Broadside Battle, as phones see it. */
 export interface PirateBroadsideView {
@@ -403,7 +409,10 @@ export interface PirateBroadsideView {
   endsAt: number;
   t: number; // the server clock when this view was made
   teams: Record<string, TeamId>;
-  totals: Record<TeamId, number>; // each team's hits
+  totals: Record<TeamId, number>; // each team's score: merchant ships sunk, less a point for every hit the enemy ship lands on it in the fight (never below 0)
+  /** The sailing phase: for this many seconds the ships are far apart and merchant ships sail between them; then the ships close in and fight. 0 = no merchant ships (the older rules). */
+  npcSeconds: number;
+  npcs: PirateNpcView[];
   crew: Record<TeamId, number>; // how many cannons each ship has
   players: Record<string, PiratePlayerView>;
   shots: PirateShotView[]; // the recent ones

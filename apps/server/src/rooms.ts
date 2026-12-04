@@ -849,6 +849,8 @@ export class RoomManager {
     const members = this.teamMembers(room);
     const totals = { yellow: 0, purple: 0 };
     for (const t of TEAM_IDS) for (const id of members[t]) totals[t] += scores[id] ?? 0;
+    const own = room.game!.engine.teamScores?.(room.game!.state);
+    if (own) for (const t of TEAM_IDS) totals[t] = own[t] ?? totals[t]; // (the game keeps its own team totals)
     const winnerTeam: TeamId | null = totals.yellow > totals.purple ? 'yellow' : totals.purple > totals.yellow ? 'purple' : null;
     room.roundsPlayed++;
     const winners = winnerTeam ? members[winnerTeam] : [];

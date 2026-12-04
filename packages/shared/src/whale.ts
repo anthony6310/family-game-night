@@ -130,6 +130,16 @@ export const WHALE_WINDOWS = { peek: [15, 30], blow: [35, 55], breach: [65, 75] 
 export const WHALE_GAP = 3; // at least this long between the end of one visit and the start of the next (they are never back to back)
 export interface WhaleSchedule { peek: number; blow: number; breach: number } // when each starts, in seconds since the round began
 
+/**
+ * The whale of a round WITH merchant ships: always the peek at 15 seconds and the blow at 40, and the big breach timed so that its SPLASH (the moment it comes back down into the sea, `breachEvents(...).enter`)
+ * lands at `clearAt` seconds: that splash is what sinks every merchant ship still afloat, just before the fight begins.
+ */
+export function makeFixedWhaleSchedule(clearAt: number, tune: WhaleTuning = WHALE_TUNING): WhaleSchedule {
+  return { peek: 15, blow: 40, breach: Math.round((clearAt - breachEvents(tune).enter) * 100) / 100 };
+}
+/** When (seconds into the round) the big breach's splash lands: the moment it re-enters the sea. */
+export const whaleSplashSeconds = (s: WhaleSchedule, tune: WhaleTuning = WHALE_TUNING): number => s.breach + breachEvents(tune).enter;
+
 export function makeWhaleSchedule(rand: () => number = Math.random, tune: WhaleTuning = WHALE_TUNING): WhaleSchedule {
   const pick = (lo: number, hi: number) => lo + (hi - lo) * rand();
   const peek = pick(...WHALE_WINDOWS.peek);

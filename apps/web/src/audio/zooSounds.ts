@@ -1,6 +1,7 @@
 import type { SoundFn } from './snowSounds';
 import type { BedFn } from './spatialAudio';
-import { R, noise, tone } from './synth';
+import { noise, tone } from './synth';
+import { designed, type Design } from './designedSound';
 
 /**
  * Zoo Adoption's sounds, made live by the browser's audio engine (no files). Every one was picked by ear from the sound picker
@@ -8,82 +9,48 @@ import { R, noise, tone } from './synth';
  * The theme is a "bed" (it loops until stopped): see `audio.startBed`.
  */
 
-// ---------- little building blocks ----------
-/** A clean bell-like ping: the note and a quiet octave above it, fading. */
-function ping(ctx: BaseAudioContext, out: AudioNode, t: number, f: number, g = 0.15, dur = 0.35) {
-  tone(ctx, out, t, { f, dur, g, att: 0.002 });
-  tone(ctx, out, t, { f: f * 2, dur: dur * 0.5, g: g * 0.25, att: 0.002 });
-}
-/** A tiny animal squeak: a quick rising triangle note. */
-function squeak(ctx: BaseAudioContext, out: AudioNode, t: number, f = 900, g = 0.12) {
-  tone(ctx, out, t, { type: 'triangle', f, f2: f * 1.7, dur: 0.1, g, att: 0.004 });
-}
-/** Twinkling high notes scattered over `dur` seconds. */
-function sparkle(ctx: BaseAudioContext, out: AudioNode, t: number, dur: number, n: number, g = 0.07) {
-  for (let i = 0; i < n; i++) tone(ctx, out, t + R(0, dur), { f: R(1500, 3600), dur: R(0.08, 0.2), g: g * R(0.4, 1), att: 0.002 });
-}
-/** A bell strike: the note plus two inharmonic overtones that die faster. */
-function bell(ctx: BaseAudioContext, out: AudioNode, t: number, f: number, g = 0.2, dur = 0.9) {
-  [1, 2, 2.76].forEach((m, i) => tone(ctx, out, t, { f: f * m, dur: dur / (i + 1), g: g / (i + 1), att: 0.002 }));
-}
-/** One soft footfall: a muffled thud and a faint tick. */
-function step(ctx: BaseAudioContext, out: AudioNode, t: number, g: number, f: number) {
-  noise(ctx, out, t, { type: 'lowpass', f, g, dur: 0.07, att: 0.003 });
-  noise(ctx, out, t, { type: 'bandpass', f: 2200, q: 1.5, g: g * 0.35, dur: 0.03, att: 0.001 });
-}
 
 // ---------- the effects ----------
 
-/** ANIMAL LIGHTS UP: "Gentle glow hum": a short, soft rising hum when an animal comes within reach. */
-export const glowHum: SoundFn = (ctx, out, t) => {
-  tone(ctx, out, t, { f: 600, f2: 900, dur: 0.25, g: 0.07, att: 0.04, vib: [9, 8] });
-};
+/** ANIMAL LIGHTS UP: made on the sound designer (a short, soft rising hum with a wobble). */
+const GLOW_HUM: Design = {"macro":{"volume":1,"pitch":1,"stretch":1,"toneCut":20000,"echoTime":0.2,"echoFeedback":0.3,"echoMix":0},"layers":[{"kind":"tone","type":"sine","f":629.4,"f2":900,"g":0.07,"dur":0.19,"att":0.0553,"delay":0,"vibRate":9,"vibDepth":8}]};
+export const glowHum: SoundFn = designed(GLOW_HUM);
 
-/** PICKING AN ANIMAL UP: "Scoop and squeak". */
-export const scoopUp: SoundFn = (ctx, out, t) => {
-  noise(ctx, out, t, { type: 'bandpass', f: 600, f2: 1200, q: 0.8, g: 0.18, dur: 0.14, att: 0.03 });
-  squeak(ctx, out, t + 0.05, 900, 0.14);
-};
+/** PICKING AN ANIMAL UP: made on the sound designer (a longer, louder scoop and a slower squeak). */
+const SCOOP_UP: Design = {"macro":{"volume":1,"pitch":1,"stretch":1,"toneCut":20000,"echoTime":0.2,"echoFeedback":0.3,"echoMix":0},"layers":[{"kind":"noise","type":"bandpass","f":600,"f2":1200,"q":0.8,"g":0.28,"dur":0.37,"att":0.03,"delay":0},{"kind":"tone","type":"triangle","f":836.9,"f2":1530,"g":0.14,"dur":0.2,"att":0.01594,"delay":0.09}]};
+export const scoopUp: SoundFn = designed(SCOOP_UP);
 
-/** PUTTING AN ANIMAL DOWN: "Gentle plop". */
-export const plop: SoundFn = (ctx, out, t) => {
-  tone(ctx, out, t, { f: 520, f2: 250, dur: 0.12, g: 0.25, att: 0.004 });
-};
+/** PUTTING AN ANIMAL DOWN: made on the sound designer (a gentle plop, as it was). */
+const PLOP: Design = {"macro":{"volume":1,"pitch":1,"stretch":1,"toneCut":20000,"echoTime":0.2,"echoFeedback":0.3,"echoMix":0},"layers":[{"kind":"tone","type":"sine","f":520,"f2":250,"g":0.25,"dur":0.12,"att":0.004,"delay":0}]};
+export const plop: SoundFn = designed(PLOP);
 
-/** STANDING ON THE CARPET holding an animal: "Rising two-note". */
-export const padChime: SoundFn = (ctx, out, t) => {
-  ping(ctx, out, t, 659, 0.12, 0.25);
-  ping(ctx, out, t + 0.1, 880, 0.12, 0.35);
-};
+/** STANDING ON THE CARPET holding an animal: made on the sound designer (a rising two-note chime, as it was). */
+const PAD_CHIME: Design = {"macro":{"volume":1,"pitch":1,"stretch":1,"toneCut":20000,"echoTime":0.2,"echoFeedback":0.3,"echoMix":0},"layers":[{"kind":"tone","type":"sine","f":659,"f2":0,"g":0.12,"dur":0.25,"att":0.002,"delay":0},{"kind":"tone","type":"sine","f":1318,"f2":0,"g":0.03,"dur":0.125,"att":0.002,"delay":0},{"kind":"tone","type":"sine","f":880,"f2":0,"g":0.12,"dur":0.35,"att":0.002,"delay":0.1},{"kind":"tone","type":"sine","f":1760,"f2":0,"g":0.03,"dur":0.175,"att":0.002,"delay":0.1}]};
+export const padChime: SoundFn = designed(PAD_CHIME);
 
-/** ADOPTION (the right animal handed over): "Cheerful arpeggio". */
-export const adoptedArpeggio: SoundFn = (ctx, out, t) => {
-  [523, 659, 784, 1047].forEach((f, i) => tone(ctx, out, t + i * 0.07, { type: 'triangle', f, dur: 0.3, g: 0.2, att: 0.004 }));
-};
+/** ADOPTION (the right animal handed over): made on the sound designer (a cheerful four-note arpeggio, as it was). */
+const ADOPTED_ARPEGGIO: Design = {"macro":{"volume":1,"pitch":1,"stretch":1,"toneCut":20000,"echoTime":0.2,"echoFeedback":0.3,"echoMix":0},"layers":[{"kind":"tone","type":"triangle","f":523,"f2":0,"g":0.2,"dur":0.3,"att":0.004,"delay":0},{"kind":"tone","type":"triangle","f":659,"f2":0,"g":0.2,"dur":0.3,"att":0.004,"delay":0.07},{"kind":"tone","type":"triangle","f":784,"f2":0,"g":0.2,"dur":0.3,"att":0.004,"delay":0.14},{"kind":"tone","type":"triangle","f":1047,"f2":0,"g":0.2,"dur":0.3,"att":0.004,"delay":0.21}]};
+export const adoptedArpeggio: SoundFn = designed(ADOPTED_ARPEGGIO);
 
-/** ADOPTER JUMPS FOR JOY (hearts; also the opening pan reaching each adopter): "Whoop and sparkle". */
-export const joyWhoop: SoundFn = (ctx, out, t) => {
-  tone(ctx, out, t, { type: 'triangle', f: 400, f2: 1000, dur: 0.25, g: 0.18, att: 0.01 });
-  sparkle(ctx, out, t + 0.15, 0.5, 9, 0.07);
-};
+/** ADOPTER JUMPS FOR JOY (also the opening pan reaching each adopter): made on the sound designer (the whoop and one long, high sparkle). */
+const JOY_WHOOP: Design = {"macro":{"volume":1,"pitch":1,"stretch":1,"toneCut":20000,"echoTime":0.2,"echoFeedback":0.3,"echoMix":0},"layers":[{"kind":"tone","type":"triangle","f":400,"f2":1000,"g":0.18,"dur":0.25,"att":0.01,"delay":0},{"kind":"tone","type":"sine","f":4554,"f2":0,"g":0.08,"dur":0.54,"att":0.0006893,"delay":0.15,"spread":0.36}]};
+export const joyWhoop: SoundFn = designed(JOY_WHOOP);
 
-/** WRONG ANIMAL: "Gentle uh-oh": two soft falling notes. */
-export const uhOh: SoundFn = (ctx, out, t) => {
-  tone(ctx, out, t, { type: 'triangle', f: 400, f2: 330, dur: 0.14, g: 0.2, att: 0.005 });
-  tone(ctx, out, t + 0.15, { type: 'triangle', f: 330, f2: 250, dur: 0.22, g: 0.2, att: 0.005 });
-};
+/** WRONG ANIMAL: made on the sound designer (a gentle uh-oh: two soft falling notes, as it was). */
+const UH_OH: Design = {"macro":{"volume":1,"pitch":1,"stretch":1,"toneCut":20000,"echoTime":0.2,"echoFeedback":0.3,"echoMix":0},"layers":[{"kind":"tone","type":"triangle","f":400,"f2":330,"g":0.2,"dur":0.14,"att":0.005,"delay":0},{"kind":"tone","type":"triangle","f":330,"f2":250,"g":0.2,"dur":0.22,"att":0.005,"delay":0.15}]};
+export const uhOh: SoundFn = designed(UH_OH);
 
-/** ANIMAL RUNS OFF: "Scurry": a rush of tiny fading footfalls and a squeak (about a second). */
-export const scurry: SoundFn = (ctx, out, t) => {
-  for (let i = 0; i < 12; i++) noise(ctx, out, t + i * 0.08 + R(0, 0.02), { type: 'bandpass', f: R(1500, 3000), q: 2, g: 0.16 * (1 - i / 16), dur: 0.04, att: 0.002 });
-  squeak(ctx, out, t + 0.1, 1300, 0.08);
-};
+/** ANIMAL RUNS OFF: made on the sound designer (a slower, lower rush of twelve footfalls and a squeak). */
+const SCURRY: Design = {"macro":{"volume":1,"pitch":1,"stretch":1,"toneCut":20000,"echoTime":0.2,"echoFeedback":0.3,"echoMix":0},"layers":[{"kind":"noise","type":"bandpass","f":420.2,"f2":0,"q":3.2,"g":0.35,"dur":0.2,"att":0.01153,"delay":0.425,"count":12,"spread":0.96,"regular":true,"jit":0.33,"gvar":0.4},{"kind":"tone","type":"triangle","f":530.5,"f2":2210,"g":0.08,"dur":0.1,"att":0.004,"delay":0.1}]};
+export const scurry: SoundFn = designed(SCURRY);
 
-/** NEW ADOPTER STEPS UP: "Desk bell". */
-export const deskBell: SoundFn = (ctx, out, t) => bell(ctx, out, t, 1568, 0.2, 0.8);
+/** NEW ADOPTER STEPS UP: made on the sound designer (a desk bell: the note and two quick-fading overtones). */
+const DESK_BELL: Design = {"macro":{"volume":1,"pitch":1,"stretch":1,"toneCut":20000,"echoTime":0.2,"echoFeedback":0.3,"echoMix":0},"layers":[{"kind":"tone","type":"sine","f":1568,"f2":0,"g":0.2,"dur":0.8,"att":0.002,"delay":0},{"kind":"tone","type":"sine","f":3136,"f2":0,"g":0.1,"dur":0.4,"att":0.002,"delay":0},{"kind":"tone","type":"sine","f":4328,"f2":0,"g":0.0667,"dur":0.2667,"att":0.002,"delay":0}]};
+export const deskBell: SoundFn = designed(DESK_BELL);
 
-/** FOOTSTEPS: "Light padding": one very soft step (the scene plays one about every third of a second while you walk). */
-export const footstep: SoundFn = (ctx, out, t) => step(ctx, out, t, 0.09, R(340, 420));
+/** FOOTSTEPS: made on the sound designer (one louder, soft thud; the scene plays one about every third of a second while you walk). */
+const FOOTSTEP: Design = {"macro":{"volume":1,"pitch":1,"stretch":1,"toneCut":20000,"echoTime":0.2,"echoFeedback":0.3,"echoMix":0},"layers":[{"kind":"noise","type":"lowpass","f":380,"f2":0,"q":0.7,"g":0.26,"dur":0.07,"att":0.003,"delay":0,"jit":0.105}]};
+export const footstep: SoundFn = designed(FOOTSTEP);
 
 // ---------- the theme (a bed that loops until stopped) ----------
 

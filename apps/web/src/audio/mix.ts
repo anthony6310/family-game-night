@@ -25,7 +25,7 @@ import { adoptedArpeggio, deskBell, footstep, glowHum, joyWhoop, padChime, plop,
 export const MIX_LEVELS: Record<string, Record<string, number>> = {
   'pirate-broadside': { wickLight: 1, wickBurn: 1, cannonBoom: 1, reloadChain: 1, readyClang: 1, shipHit: 1, hitReceived: 1, seaSplash: 1, whaleBlocked: 1, whaleRumble: 1, whaleSpout: 1, whaleSplash: 1, seaAmbience: 0.5, theme: 0.55 },
   'mountain-goat': { goatJump: 1.75, sweepHum: 1, goatLand: 2, pointDing: 2, goatFall: 1.55, birdHit: 2, birdFlaps: 1.25, crevasseWind: 0.7, theme: 0.6 },
-  'adoption-day': { footstep: 0.4, glowHum: 0.35, scoopUp: 1.3, plop: 1.3, padChime: 1, adoptedArpeggio: 1.6, joyWhoop: 1.8, uhOh: 1.95, scurry: 0.7, deskBell: 0.25, theme: 1 },
+  'adoption-day': { footstep: 1, glowHum: 1, scoopUp: 1, plop: 1, padChime: 1, adoptedArpeggio: 1, joyWhoop: 1, uhOh: 1, scurry: 1, deskBell: 1, theme: 1 },
   'tap-race': { relayClick: 1.2, labBuzz: 0.4, theme: 0.8 },
   'tug-of-war': { heave: 0.55, ropeStretch: 1.2, massiveHeave: 2, comicSplat: 2, theme: 0.45 },
   snowball: { powderSwish: 1.45, paddedThump: 2, risingZip: 1.8, blizzardWind: 0.6, theme: 0.55 },

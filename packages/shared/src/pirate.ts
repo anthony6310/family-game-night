@@ -8,6 +8,8 @@ import type { TeamId } from './teams';
  */
 
 import { WHALE_TUNING, breachEvents, whaleBlocks } from './whale';
+import { FAR_LANE, NPC_KINDS, PVP_CLOSE_SECONDS, npcBoxes, npcPose, npcToLocal, type NpcShip } from './pirateNpc';
+export * from './pirateNpc';
 export type V3 = [number, number, number];
 
 // ----- the ships -----
@@ -32,15 +34,23 @@ export interface ShipPose {
 }
 const TAU = Math.PI * 2;
 /** Each ship rocks a little differently (different phases), a mix of slow and quicker swells so it never repeats exactly. `t` is seconds on the round's clock. */
-export function shipPose(team: TeamId, t: number): ShipPose {
+export function shipPose(team: TeamId, t: number, farSeconds = 0): ShipPose {
   const o = team === 'yellow' ? 0 : 2.3;
+  // The ships swing closer and further apart (the `normal` lane below). With `farSeconds` > 0 the round opens with the ships FAR apart (FAR_LANE, to leave room for the merchant ships between them): they stay there for
+  // `farSeconds`, then close in on each other over PVP_CLOSE_SECONDS into that normal swinging. (Without it, as in the older rules, the ships are always in the normal swinging.)
+  const normal = SHIP_LANE + 1 + 7 * Math.sin((TAU * t) / 33) + 2.2 * Math.sin((TAU * t) / 19 + 1.3) + 1.2 * Math.sin((TAU * t) / (team === 'yellow' ? 11.3 : 13.1) + o);
+  let lane = normal;
+  if (farSeconds > 0) {
+    const far = FAR_LANE + 1.4 * Math.sin((TAU * t) / 17 + o);
+    const u = Math.min(1, Math.max(0, (t - farSeconds) / PVP_CLOSE_SECONDS)), e = u * u * (3 - 2 * u);
+    lane = far + (normal - far) * e;
+  }
   return {
     roll: 0.068 * Math.sin((TAU * t) / 6.9 + o) + 0.028 * Math.sin((TAU * t) / 3.9 + 1.1 + o * 0.7),
     pitch: 0.045 * Math.sin((TAU * t) / 5.3 + 0.6 + o * 1.3) + 0.02 * Math.sin((TAU * t) / 2.9 + o),
     yaw: 0.03 * Math.sin((TAU * t) / 9.4 + 2.0 + o),
     heave: 0.42 * Math.sin((TAU * t) / 4.6 + o * 0.9) + 0.18 * Math.sin((TAU * t) / 2.7 + 0.4),
-    // Both ships swing apart and together together (about every 30 seconds, never exactly the same), and each also wanders a little on its own: the gap between them goes from about 20 to about 54.
-    lane: SHIP_LANE + 1 + 7 * Math.sin((TAU * t) / 33) + 2.2 * Math.sin((TAU * t) / 19 + 1.3) + 1.2 * Math.sin((TAU * t) / (team === 'yellow' ? 11.3 : 13.1) + o),
+    lane,
   };
 }
 
@@ -88,7 +98,7 @@ export function stationLocal(team: TeamId, slot: number, count: number): V3 {
   const x = Math.max(-10.5, (slot - (count - 1) / 2) * spacing + shift);
   return [x, DECK_Y, sideOf(team) * 2.2]; // (inboard: the muzzle, 2.4 further out, reaches the hull's side but not past it)
 }
-export const AIM_YAW_MAX = 0.55; // either way from straight out of the side, towards the bow (+) or the stern (-)
+export const AIM_YAW_MAX = 0.76; // either way from straight out of the side, towards the bow (+) or the stern (-) (0.55 at first, then 20% more, then 15% more again)
 export const AIM_PITCH_MIN = 0.02;
 export const AIM_PITCH_MAX = 0.7;
 export const AIM_YAW_RATE = 0.6; // radians a second at full stick
@@ -112,8 +122,8 @@ export function pivotLocal(team: TeamId, slot: number, count: number): V3 {
 }
 
 // ----- the cannon's timing -----
-export const WICK_MS = 1000; // press fire: the wick burns this long, then BOOM
-export const RELOAD_MS = 2000; // and the cannon can be fired again this long after the shot
+export const WICK_MS = 700; // press fire: the wick burns this long, then BOOM
+export const RELOAD_MS = 1700; // and the cannon can be fired again this long after the shot
 
 // ----- the shot -----
 /**
@@ -150,8 +160,9 @@ export const HIT_BOXES: { min: V3; max: V3 }[] = [
   { min: [-SHIP_HALF_LENGTH, SHIP_KEEL_Y, -SHIP_HALF_BEAM], max: [SHIP_HALF_LENGTH, RAIL_Y, SHIP_HALF_BEAM] },
   ...[-9, 0, 9].map((x) => ({ min: [x - 1, 5.8, -4.2] as V3, max: [x + 1.2, 15, 4.2] as V3 })),
 ];
-function inBoxes(p: V3, margin: number): boolean {
-  return HIT_BOXES.some((b) => p[0] > b.min[0] - margin && p[0] < b.max[0] + margin && p[1] > b.min[1] - margin && p[1] < b.max[1] + margin && p[2] > b.min[2] - margin && p[2] < b.max[2] + margin);
+function inBoxes(p: V3, margin: number): boolean { return inBoxesOf(HIT_BOXES, p, margin); }
+function inBoxesOf(boxes: { min: V3; max: V3 }[], p: V3, margin: number): boolean {
+  return boxes.some((b) => p[0] > b.min[0] - margin && p[0] < b.max[0] + margin && p[1] > b.min[1] - margin && p[1] < b.max[1] + margin && p[2] > b.min[2] - margin && p[2] < b.max[2] + margin);
 }
 
 export interface ShotResult {
@@ -163,12 +174,24 @@ export interface ShotResult {
   splash: V3 | null;
   /** Where it struck the leaping whale (it blocks shots: the ball is gone, nothing scores), or null. */
   blocked: V3 | null;
+  /** The merchant ship it struck (then `hit` is true and `hitLocal` is in THAT ship's own frame), or null. */
+  npcId?: number | null;
 }
 /**
  * Fly a shot to its end. The enemy ship's pose at every moment is known in advance (it is a function of the clock), so the whole flight, and whether it hits, can be decided at launch.
  * `launchSeconds` is the launch time on the round's clock (seconds since startsAt).
  */
-export function simulateShot(l: ShotLaunch, launchSeconds: number, enemy: TeamId, breachStart: number | null = null): ShotResult {
+export interface ShotOptions {
+  /** The merchant ships in the shooter's lane (the shooter's team is the enemy of `enemy`), each with the second it sank (null: afloat). A ball that touches an afloat one hits it. */
+  npcs?: { npc: NpcShip; sunkAt: number | null }[];
+  /** The round's sailing phase, as for `shipPose`. */
+  farSeconds?: number;
+  /** The moment (seconds into the round) the whale's splash sinks every merchant ship still afloat: from then on a ball passes through where they were. */
+  clearAt?: number;
+}
+export function simulateShot(l: ShotLaunch, launchSeconds: number, enemy: TeamId, breachStart: number | null = null, options: ShotOptions = {}): ShotResult {
+  const shooter: TeamId = enemy === 'yellow' ? 'purple' : 'yellow';
+  const far = options.farSeconds ?? 0;
   const step = 1 / 60;
   const whaleEvents = breachStart === null ? undefined : breachEvents(WHALE_TUNING);
   let prev = l.p0;
@@ -179,7 +202,15 @@ export function simulateShot(l: ShotLaunch, launchSeconds: number, enemy: TeamId
       return { tau, hit: false, hitLocal: null, blocked: null, splash: [prev[0] + (p[0] - prev[0]) * k, 0, prev[2] + (p[2] - prev[2]) * k] };
     }
     if (whaleBlocks(p, launchSeconds + tau, breachStart, BALL_RADIUS, WHALE_TUNING, whaleEvents)) return { tau, hit: false, hitLocal: null, splash: null, blocked: p };
-    const local = worldToLocal(enemy, shipPose(enemy, launchSeconds + tau), p);
+    for (const { npc, sunkAt } of options.npcs ?? []) {
+      const at = launchSeconds + tau;
+      if (sunkAt !== null && at >= sunkAt) continue;
+      if (options.clearAt !== undefined && at >= options.clearAt) continue;
+      if (!npcPose(npc, shooter, at).live) continue;
+      const nl = npcToLocal(npc, shooter, at, p);
+      if (inBoxesOf(npcBoxes(npc.kind, HIT_BOXES[0]), nl, BALL_RADIUS / NPC_KINDS[npc.kind].scale)) return { tau, hit: true, hitLocal: nl, splash: null, blocked: null, npcId: npc.id };
+    }
+    const local = worldToLocal(enemy, shipPose(enemy, launchSeconds + tau, far), p);
     if (inBoxes(local, BALL_RADIUS)) return { tau, hit: true, hitLocal: local, splash: null, blocked: null };
     prev = p;
   }

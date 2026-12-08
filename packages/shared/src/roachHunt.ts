@@ -4,7 +4,7 @@
  */
 export const ROACH_ARENA_HALF = 40; // the kitchen floor is 80 by 80
 export const ROACH_SPEED = 9; // units a second: roaches are fast
-export const SANDAL_SPEED = 5; // ...the sandal is slower
+export const SANDAL_SPEED = ROACH_SPEED * 1.1; // ...and the sandal is 10% faster still
 export const ROACH_RADIUS = 0.6;
 export const SANDAL_RADIUS = 1.3;
 export const SMACK_WINDUP_MS = 140; // from tapping to the sandal landing: a very quick swing
@@ -14,13 +14,14 @@ export const SMACK_REACH = 2.3; // how far in front of the sandal's middle the s
 export const SMACK_RADIUS = 2.0; // everything within this of the landing spot is squashed
 export const FOOD_SCALE = 1.56; // all the food is drawn 56% bigger than first modelled (30%, then another 20%); its solid disc and its pick-up reach are scaled the same
 export const FOOD_RADIUS = 1.2 * FOOD_SCALE; // a piece of food is a solid disc this big: roaches cannot walk through it
-export const FOOD_EAT_REACH = 0.7 * FOOD_SCALE; // a roach is eating a piece of food when it is within this of touching it AND is not moving (any pull on the stick at all stops the eating)
+export const FOOD_EAT_REACH = 0.7 * FOOD_SCALE; // a roach is eating a piece of food while it is within this of touching it AND is facing it (moving does not matter)
+export const FOOD_EAT_FACING = 1.2; // ...facing it means the piece is within this many radians (about 70 degrees) of straight ahead, either side
 
 /**
  * LIFETIME (the roaches' economy). Every roach has a lifetime in seconds that runs down by ROACH_LIFE_DRAIN a second; at 0 it starves and dies on the spot. Food is life: a piece holds a pool of FOOD_POOL seconds of it, and
  * every roach eating it takes FOOD_EAT_RATE seconds of life a second out of the pool (one eater empties a piece in FOOD_POOL / FOOD_EAT_RATE = 4 seconds, two in 2, ...). Life over the maximum is lost.
  */
-export const ROACH_LIFE_MAX = 25;
+export const ROACH_LIFE_MAX = 30;
 export const ROACH_LIFE_START = ROACH_LIFE_MAX; // roaches start with a full lifetime
 export const ROACH_LIFE_POISONED_MAX = 20; // a roach that has been in the spilled poison can never have more than this again (the bar shows the lost 5 seconds as a purple block)
 export const ROACH_LIFE_DRAIN = 1; // seconds of life lost each second
@@ -40,7 +41,7 @@ export const ROACH_BASE_SECONDS = 45;
 export const ROACH_SECONDS_PER_ROACH = 7;
 export const roachRoundSeconds = (roaches: number) => ROACH_BASE_SECONDS + ROACH_SECONDS_PER_ROACH * Math.max(1, roaches);
 /** The most pieces of food there may be on the floor: one more than there are roaches still alive (food is never taken away if there is more: no new food comes until it is eaten down to this). */
-export const foodCap = (roachesAlive: number) => roachesAlive + 1;
+export const foodCap = (roachesAlive: number) => roachesAlive + 2;
 export const FOOD_KINDS = ['banana', 'potato', 'pizza', 'gravy'] as const; // spoiled old bananas, sprouting potatoes, mouldy pizza and gravy with a skin on it
 
 /** A solid box on the floor: a kitchen island, the diner table with its chairs (the whole set is one rectangle), or a broom lying down (centre and half sizes). Roaches cannot pass; the sandal hovers over it. */

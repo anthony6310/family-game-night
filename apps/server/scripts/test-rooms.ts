@@ -84,13 +84,13 @@ try {
   check('account joins with name+avatar from the database', adaPlayer?.name === 'Ada' && adaPlayer.avatarUrl === '/avatars/fox.svg' && adaPlayer.isGuest === false);
 
   const adaTab2 = await connect({ token: acct.token }); sockets.push(adaTab2);
-  check('same account in a second tab cannot join twice', (await join(adaTab2, code)).ok === false);
-  adaTab2.close();
+  const tab2Join = await join(adaTab2, code);
+  check('same account in a second tab does not join twice: it takes its own seat back (one player, one seat)', tab2Join.ok && tab2Join.data.room.players.filter((p) => p.id === acct.id).length === 1 && tab2Join.data.room.players.length === 3);
   await new Promise((r) => setTimeout(r, 100));
-  // The real proof: after the rejected tab closes, Ada must still be in the room.
+  // The real proof: with the second tab holding the seat, Ada must still be in the room (once).
   const probe = await guest('Probe'); sockets.push(probe);
   const probeJoin = await join(probe, code);
-  check('closing the rejected tab does not evict the first one', probeJoin.ok && probeJoin.data.room.players.some((p) => p.id === acct.id));
+  check('the second tab keeps the account in the room', probeJoin.ok && probeJoin.data.room.players.some((p) => p.id === acct.id));
 
   // ---- cap of 8 ----
   for (let i = 5; i <= 8; i++) { // Host, Bob, Ada, Probe are in; four more makes 8

@@ -45,6 +45,7 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
   const resultsTimers = new Map<string, ScheduledTimer>();
   const underdogTimers = new Map<string, ScheduledTimer>();
   const startingTimers = new Map<string, ScheduledTimer>();
+  const startingDeadlineTimers = new Map<string, ScheduledTimer>(); // the safety net of the loading step (STARTING_MAX_MS)
   const rouletteTimers = new Map<string, ScheduledTimer>();
   const teamStartTimers = new Map<string, ScheduledTimer>();
   // Slowing down abuse (each keyed by the connection's network address, which a guest can't just change by making a new name):
@@ -98,7 +99,11 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
     });
     syncTimer(startingTimers, state.code, state.phase === 'starting' ? state.startingEndsAt : null, (endsAt) => {
       const started = rooms.finishStarting(state.code, endsAt);
-      if (started) publish(started); // the flash is almost over: the round begins
+      if (started) publish(started); // the minimum time is over and every phone has the game on screen: the round begins (otherwise it waits for `player:loaded`)
+    });
+    syncTimer(startingDeadlineTimers, state.code, state.phase === 'starting' ? state.startingDeadline : null, (endsAt) => {
+      const started = rooms.forceStarting(state.code, endsAt);
+      if (started) publish(started); // some phone never got the game on screen: the round begins without waiting any longer
     });
     syncTimer(roundTimers, state.code, state.phase === 'playing' ? (state.game?.endsAt ?? null) : null, (endsAt) => {
       const outcome = rooms.finishRound(state.code, endsAt);
@@ -115,7 +120,7 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
   }
 
   function clearTimers(code: string) {
-    for (const timers of [countdownTimers, rouletteTimers, teamStartTimers, underdogTimers, startingTimers, roundTimers, finishTimers, resultsTimers]) syncTimer(timers, code, null, () => {});
+    for (const timers of [countdownTimers, rouletteTimers, teamStartTimers, underdogTimers, startingTimers, startingDeadlineTimers, roundTimers, finishTimers, resultsTimers]) syncTimer(timers, code, null, () => {});
   }
 
   function publishOutcome({ room, round, rounds, session }: Outcome) {
@@ -188,16 +193,20 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
       removeFromRoom(player.id);
     };
 
-    // A new connection for a player takes over from any old one (a second tab, or the refreshed page arriving before the old connection has timed out): the old one is closed, and it
-    // never counts as the player leaving. (A pending grace-period timer is only cancelled once they have actually asked for their seat back: `room:rejoin`.)
-    const old = connections.get(player.id);
-    if (old && old.id !== socket.id) { old.data.replaced = true; old.emit('session:replaced'); old.disconnect(true); }
-    connections.set(player.id, socket);
+    // A connection only takes over from the player's old one when it CLAIMS THE SEAT (creates, joins or rejoins a room: see `enter`), not merely by connecting. A second tab that just looks at the room
+    // list leaves the first tab alone. The old connection is closed, and it never counts as the player leaving. (A pending grace-period timer is only cancelled once they have actually asked for
+    // their seat back: `room:rejoin`.)
+    const claimSeat = () => {
+      const old = connections.get(player.id);
+      if (old && old.id !== socket.id) { old.data.replaced = true; old.emit('session:replaced'); old.disconnect(true); }
+      connections.set(player.id, socket);
+    };
     if (player.isGuest) socket.emit('guest:token', signGuestId(player.id)); // (the browser keeps it, so a refresh is recognised as the same guest)
 
     // Joins this socket to the Socket.io room and replies with who "I" am.
     const enter = (result: Result, ack: (res: Ack<{ playerId: string; room: RoomState }>) => void) => {
       if (!result.ok) return ack(result);
+      claimSeat();
       socket.data.roomCode = result.room.code;
       socket.join(result.room.code); // Socket.io "room" = a named group we can broadcast to
       ack({ ok: true, data: { playerId: player.id, room: personalize(result.room, player.id) } });
@@ -213,11 +222,14 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
     const address = socket.handshake.address; // (behind a proxy this is the proxy's address: see the note in the deployment docs)
 
     // After a refresh or a dropped connection: put this player back in the room they were in (their seat was held), or say they have none.
-    socket.on('room:rejoin', (ack) => {
-      if (typeof ack !== 'function') return;
+    const takeSeatBack = (ack: (res: Ack<{ playerId: string; room: RoomState }>) => void) => {
       const result = rooms.rejoin(player.id);
       if (result.ok) { const pending = graceTimers.get(player.id); if (pending) { clearTimeout(pending); graceTimers.delete(player.id); } } // (they are back: the seat is theirs)
       enter(result, ack);
+    };
+    socket.on('room:rejoin', (ack) => {
+      if (typeof ack !== 'function') return;
+      takeSeatBack(ack);
     });
     // Make a room: `room:create(ack)` (a default room) or `room:create({ name, password }, ack)`.
     socket.on('room:create', (optionsOrAck, maybeAck) => {
@@ -233,6 +245,7 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
     socket.on('room:join', (target, ack) => {
       if (typeof ack !== 'function') return;
       const request: Partial<JoinRequest> = typeof target === 'string' ? { code: target } : target && typeof target === 'object' ? target : {};
+      if (rooms.seatCode(player.id) === String(request.code ?? '').trim().toUpperCase()) return takeSeatBack(ack); // (joining the room you already hold a seat in, from a new tab or after a refresh, is just taking the seat back: no password, no error)
       if (wrongPasswords.blocked(address)) return ack({ ok: false, error: 'TOO_MANY_ATTEMPTS' }); // (checked before the password is even looked at)
       const result = rooms.join(String(request.code ?? ''), player, request.password, request.asSpectator === true);
       if (!result.ok && result.error === 'WRONG_PASSWORD') wrongPasswords.record(address);
@@ -257,6 +270,8 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
     socket.on('player:color', (color, ack) => command(rooms.setColor(player.id, String(color)), ack));
     socket.on('player:bet', (target, stake, ack) => command(rooms.setBet(player.id, typeof target === 'string' ? target : null, Number(stake)), ack));
     socket.on('player:ready', (ready, ack) => command(rooms.setReady(player.id, ready === true), ack));
+    socket.on('player:loaded', (ack) => command(rooms.setLoaded(player.id), ack));
+    socket.on('clock:ping', (ack) => { if (typeof ack === 'function') ack(Date.now()); }); // (clock sync: answered at once, nothing else; see the web client's clockSync.ts)
     socket.on('room:return-to-lobby', (ack) => command(rooms.returnToLobby(player.id), ack));
     socket.on('room:reset', (ack) => command(rooms.reset(player.id), ack));
     socket.on('room:close', async (ack) => {
@@ -279,11 +294,12 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
         || (action?.type === 'aim' && Number.isFinite(action.yaw) && Number.isFinite(action.pitch)) // (Broadside Battle; the engine clamps it)
         || action?.type === 'fire' // (Broadside Battle)
         || action?.type === 'smack' // (Roach Rumble)
+        || action?.type === 'climb' || action?.type === 'swap' // (Frog Climb)
         || (action?.type === 'look' && Number.isFinite(action.yaw)) // (Zoo Adoption)
         || (action?.type === 'grab' && Number.isInteger(action.target)) // (Zoo Adoption; the engine checks the animal and the distance)
         || action?.type === 'give' // (Zoo Adoption)
         || (action?.type === 'jump' && Number.isFinite(action.at)) // (Mountain Goats; the engine checks the time again)
-        || (action?.type === 'throw' && Number.isFinite(action.x) && Number.isFinite(action.z) && Number.isFinite(action.power)); // (Santa's Sack; the engine checks the values again)
+        || (action?.type === 'throw' && Number.isFinite(action.x) && Number.isFinite(action.z) && Number.isFinite(action.power)); // (Santa's Helpers; the engine checks the values again)
       if (!valid) return;
       const outcome = rooms.gameAction(player.id, action);
       if (!outcome) return;

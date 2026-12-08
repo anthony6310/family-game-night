@@ -1,3 +1,4 @@
+import { useLatest } from './useLatest';
 import { StartCountdown, introProgress } from './StartCountdown';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { POISON_DRAIN, ROACH_LIFE_MAX, ROACH_LOW_LIFE, SMACK_HIT_ARREST_MS, SMACK_MISS_ARREST_MS, TEAM_COLORS, type GameAction, type Player, type RoachHuntView, type RoundResult } from '@fgn/shared';
@@ -5,6 +6,8 @@ import { useRemainingMs } from './Countdown';
 import { Joystick } from './Joystick';
 import { useStarted } from './useStarted';
 import { RoachScene, type RoachStyle } from './roach/RoachScene';
+import { audio } from '../audio/spatialAudio';
+import { kitchenHum } from '../audio/roachRumbleSounds';
 import { useRoachSteering } from './roach/useRoachSteering';
 import { WinnerBanner, isWinnerMoment, useWinnerSounds } from './WinnerMoment';
 import { FALLBACK_COLOR } from './playerColors';
@@ -31,6 +34,7 @@ interface Props {
  * up). The ending is the shared winner moment.
  */
 export default function RoachScreen({ game, players, colors, selfId, serverNow, sendAction, frozen = false, result = null, finishEndsAt = null }: Props) {
+  const latestGame = useLatest(game); // (the scene lives on, so what it reads must be the newest `game`: GO moves while phones get the game on screen)
   const container = useRef<HTMLDivElement>(null);
   const scene = useRef<RoachScene | null>(null);
   const isPlayer = selfId !== null && selfId in game.players;
@@ -46,11 +50,14 @@ export default function RoachScreen({ game, players, colors, selfId, serverNow, 
     [],
   );
 
+  // The dark kitchen hums from the moment this screen is up until it goes away (the theme is played by the room screen: audio/gameThemes.ts).
+  useEffect(() => audio.startBed(kitchenHum, 0.3), []);
+
   useEffect(() => {
     const s = new RoachScene(container.current!, styles, isPlayer ? selfId : null);
     scene.current = s;
     s.serverNow = serverNow;
-    s.introFactor = () => introProgress(game.startsAt, serverNow());
+    s.introFactor = () => introProgress(latestGame.current.startsAt, serverNow());
     return () => { s.dispose(); scene.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -131,7 +138,7 @@ export default function RoachScreen({ game, players, colors, selfId, serverNow, 
           <p className="snow-hint" style={{ color: isSandal ? TEAM_COLORS.purple : TEAM_COLORS.yellow }}>
             {isSandal
               ? (ready ? 'You are the sandal! Squash every roach, or wait for them to starve. Smash the poison bottle to douse a landmark' : stuck ? 'Stuck in the guts! Wait for it to come free' : 'The sandal is coming back up…')
-              : 'You are a roach! Your life runs out: stand still next to food to eat and live longer. Keep away from the sandal'}
+              : 'You are a roach! Your life runs out: face food while you are next to it to eat and live longer. Keep away from the sandal'}
           </p>
         )}
         {squashed && !frozen && <p className="snow-hint">{starved ? 'You starved! Watching the rest of the round' : 'You were squashed! Watching the rest of the round'}</p>}

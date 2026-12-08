@@ -1,5 +1,5 @@
 /**
- * How a throw flies in Santa's Sack, as pure sums shared by the server (which simulates it) and the phones (which draw where the player's pull would send the gift).
+ * How a throw flies in Santa's Helpers, as pure sums shared by the server (which simulates it) and the phones (which draw where the player's pull would send the gift).
  */
 export interface SantaLobParams {
   throwSpeed: number; // how fast a gift flies sideways (units per second) in a direct flight: farther throws take longer

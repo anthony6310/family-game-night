@@ -8,7 +8,8 @@ import {
 import { CREATURE_POINTS, type CreatureKind, type LoopView, type PenguinLassoView, type SkaterView } from '@fgn/shared';
 import { audio } from '../../audio/spatialAudio';
 import { createRoundClock } from '../../audio/roundClock';
-import { captureChime, cashIn, loopMiss, skateSwish } from '../../audio/iceSounds';
+import { captureChime } from '../../audio/iceSounds';
+import { bagFull, iceCarve, iglooFanfare } from '../../audio/penguinSounds';
 import type { SoundFn } from '../../audio/snowSounds';
 import { SpectatorRig } from '../../spectate/SpectatorRig';
 import { FleckSystem } from '../snowball/effects';
@@ -97,6 +98,7 @@ export class PenguinScene {
   private penguins = new Map<number, PenguinVisual>();
   private flashes: { mesh: Mesh; material: MeshBasicMaterial; age: number }[] = [];
   private seenLoops = new Set<number>();
+  private iglooPointer = document.createElement('div'); // the arrow at the screen's edge that points home (only shown while the followed player's igloo is off screen)
   private iglooBuilt = false; // the igloos are built from the first view (they never move)
   private iglooBodies = new Map<string, Group>(); // each player's igloo (it grows as they cash in points)
   // The igloo, from the sketch: a wide, flat-topped dome like a loaf, with a low rounded tunnel entrance out of the front. All in units
@@ -106,6 +108,7 @@ export class PenguinScene {
   private iglooDoor = new ShapeGeometry(archShape(0.26)); // the dark opening in the end of the tunnel
   private iglooRing = new RingGeometry(0.97, 1, 48); // the cash-in zone's edge
   private bagGeometry = new IcosahedronGeometry(0.6, 1);
+  private fullSeen = new Map<string, boolean>(); // whether each skater's bag was full last frame (false = it was not, so becoming full makes a sound)
   private iglooFlagGeometry = new BoxGeometry(0.1, 1.1, 0.7);
   private pluses: { sprite: Sprite; age: number; x: number; z: number }[] = [];
   private disposables: { dispose(): void }[] = [];
@@ -177,6 +180,8 @@ export class PenguinScene {
     this.renderer = new WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     container.appendChild(this.renderer.domElement);
+    this.iglooPointer.className = 'igloo-pointer'; this.iglooPointer.innerHTML = '<span class="igloo-pointer-arrow"></span><span class="igloo-pointer-dist"></span>'; this.iglooPointer.style.display = 'none';
+    container.appendChild(this.iglooPointer);
     this.disposables.push(
       this.iglooDome, this.iglooTunnel, this.iglooDoor, this.iglooRing, this.bagGeometry, this.iglooFlagGeometry,
       this.renderer, this.flecks, this.headKit, this.coatGeometry, this.liningGeometry, this.faceGeometry, this.puffGeometry, this.eyeGeometry, this.bootGeometry, this.glowTexture, this.furRing, this.faceDisc, this.bladeBox,
@@ -220,6 +225,7 @@ export class PenguinScene {
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
     this.resizeObserver.disconnect();
+    this.iglooPointer.remove();
     for (const v of this.skaters.values()) { v.trailGeometry.dispose(); v.trail.material instanceof MeshBasicMaterial && v.trail.material.dispose(); }
     for (const f of this.flashes) { f.mesh.geometry.dispose(); f.material.dispose(); }
     this.disposables.forEach((d) => d.dispose());
@@ -552,6 +558,9 @@ export class PenguinScene {
         const v = this.skaters.get(id) ?? this.addSkater(id);
         this.updateSkater(v, pose, dt);
         const mine = this.latest.skaters[id];
+        const full = !!mine?.bagFull; // the bag has just become full: a thump and a ping (for the skater you follow)
+        if (full && this.fullSeen.get(id) === false && id === this.view.targetId) audio.play(bagFull, pose.x, pose.z, 0.5, 1);
+        this.fullSeen.set(id, full);
         this.updateBag(v, mine?.carriedSpace ?? 0, mine?.topCarried ?? null, this.latest.bagCapacity, dt);
         this.updateTrail(v, pose, this.latest.skaters[id]);
       }
@@ -563,8 +572,39 @@ export class PenguinScene {
     const followed = this.view.targetId && poses ? poses[this.view.targetId] : undefined;
     this.rig.update(dt, followed && { x: followed.x, y: 0, z: followed.z, size: 1 }, this.zoom, this.introFactor());
     this.flecks.update(dt);
+    this.updateIglooPointer(followed);
     this.renderer.render(this.scene, this.camera);
   };
+
+  /**
+   * Home is always findable: while the followed player's igloo is OFF screen, an arrow sits at the edge of the screen pointing the way to it (with the distance in metres);
+   * once any of the igloo is in view it disappears. The igloo's place is projected through the camera, so it works from any angle the camera takes.
+   */
+  private updateIglooPointer(followed: { x: number; z: number } | undefined) {
+    const el = this.iglooPointer, id = this.view.targetId, igloo = id && this.latest ? this.latest.igloos[id] : undefined;
+    const w = this.container.clientWidth || 1, h = this.container.clientHeight || 1;
+    if (!igloo || !followed || !this.latest) { el.style.display = 'none'; return; }
+    this.camera.updateMatrixWorld();
+    const reach = this.latest.iglooRadius * (igloo.scale ?? 1); // (a point on the igloo's near side counts: it is "off screen" only when all of it is)
+    const test = new Vector3();
+    let anyOn = false, ndc = new Vector3();
+    for (const [dx, dz] of [[0, 0], [reach, 0], [-reach, 0], [0, reach], [0, -reach]]) {
+      test.set(igloo.x + dx, 1, igloo.z + dz).project(this.camera);
+      if (dx === 0 && dz === 0) ndc.copy(test);
+      if (test.z < 1 && Math.abs(test.x) <= 1 && Math.abs(test.y) <= 1) anyOn = true;
+    }
+    if (anyOn) { el.style.display = 'none'; return; }
+    let dx = ndc.x * (w / 2), dy = -ndc.y * (h / 2); // (screen pixels from the middle, y down)
+    if (ndc.z > 1) { dx = -dx; dy = -dy; } // (behind the camera: the projection is mirrored)
+    if (Math.hypot(dx, dy) < 1e-3) dy = -1;
+    const pad = 44, k = Math.min((w / 2 - pad) / Math.max(1e-3, Math.abs(dx)), (h / 2 - pad) / Math.max(1e-3, Math.abs(dy)));
+    el.style.display = 'flex';
+    el.style.transform = `translate(${w / 2 + dx * k}px, ${h / 2 + dy * k}px) translate(-50%, -50%)`;
+    const arrow = el.firstElementChild as HTMLElement;
+    arrow.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+    arrow.style.setProperty('--c', this.styles[id!]?.color ?? '#ffffff');
+    (el.lastElementChild as HTMLElement).textContent = `${Math.round(Math.hypot(igloo.x - followed.x, igloo.z - followed.z))}m`;
+  }
 
   private addSkater(id: string): SkaterVisual {
     const v = this.makeSkater(id);
@@ -608,7 +648,7 @@ export class PenguinScene {
       v.swishTimer -= dt;
       if (v.swishTimer <= 0) {
         const strength = Math.min(1, speed / 10);
-        audio.play(skateSwish, pose.x, pose.z, 0.1 + 0.2 * strength, strength);
+        audio.play(iceCarve, pose.x, pose.z, 0.1 + 0.2 * strength, strength);
         v.swishTimer = (SKATE_SOUND_EVERY + 0.25 * (1 - strength)) * (0.8 + Math.random() * 0.4);
       }
     }
@@ -747,7 +787,7 @@ export class PenguinScene {
         const igloo = view.igloos[id];
         if (igloo) {
           this.flecks.burst(igloo.x, 2.5, igloo.z, 1, 0, 1.2, 1.4);
-          audio.play(cashIn, igloo.x, igloo.z, 0.9, 1);
+          audio.play(iglooFanfare, igloo.x, igloo.z, 0.9, 1);
           this.floatText(`+${s.banked - v.lastBanked}`, '#ffd84a', igloo.x, igloo.z, 3.2);
           v.hop = 0;
         }
@@ -826,12 +866,6 @@ export class PenguinScene {
       mesh.renderOrder = 2;
       this.scene.add(mesh);
       this.flashes.push({ mesh, material, age: 0 });
-      // Did it catch anything? The catch itself plays its own chime; an empty loop just zips shut.
-      const caught = this.latest?.penguins.some((p) => p.caughtBy === loop.playerId && insideLoop(p.x, p.z, loop.points));
-      if (!caught) {
-        const [cx, cz] = loop.points.reduce(([ax, az], [x, z]) => [ax + x / loop.points.length, az + z / loop.points.length], [0, 0]);
-        audio.play(loopMiss, cx, cz, 0.35, 1);
-      }
     }
     if (this.seenLoops.size > 200) this.seenLoops = new Set([...this.seenLoops].slice(-50)); // never grows forever
   }
@@ -990,16 +1024,6 @@ function cutTrailAt(trail: [number, number][], x: number, z: number): [number, n
     if (d < bestDist - 1e-6) { bestDist = d; bestIndex = i; bestPoint = [px, pz]; }
   }
   return [...trail.slice(0, bestIndex + 1), bestPoint, [x, z]];
-}
-
-/** Point-in-polygon (for the empty-loop sound; the server decided the real catches). */
-function insideLoop(x: number, z: number, poly: [number, number][]): boolean {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, zi] = poly[i], [xj, zj] = poly[j];
-    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
-  }
-  return inside;
 }
 
 /** Tileable pale-blue ice with faint white scratches and a few darker cracks, drawn on a canvas at runtime. */

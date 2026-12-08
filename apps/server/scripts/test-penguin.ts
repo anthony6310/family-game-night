@@ -92,8 +92,8 @@ const trailLength = (s: Setup) => s.state.skaters.a.trail.reduce((n, p, i, a) =>
 // ---- the trail is limited, so a loop that is too big never closes ----
 {
   const s = setup({ x: 10, z: 10 }, { x: 22, z: 10 });
-  drive(s, Math.ceil((2 * Math.PI * 12 + 5) / (8 * DT)), circle(10, 10, 12, 8)); // circumference ~75 > the 45 limit
-  check('the trail never grows past its length limit', trailLength(s) <= 45 + 0.6);
+  drive(s, Math.ceil((2 * Math.PI * 12 + 5) / (8 * DT)), circle(10, 10, 12, 8)); // circumference ~75 > the 58.5 limit
+  check('the trail never grows past its length limit', trailLength(s) <= 58.5 + 0.6);
   check('a loop bigger than the trail allows cannot be closed', s.state.skaters.a.carried === 0 && s.state.loops.length === 0);
 }
 // ---- standing still: the trail ages away ----
@@ -102,6 +102,19 @@ const trailLength = (s: Setup) => s.state.skaters.a.trail.reduce((n, p, i, a) =>
   drive(s, 80, (i) => ({ x: 15 + Math.min(i, 40) * 0.25, z: 10 }));
   for (let i = 0; i < 12.5 / DT; i++) { s.now += DT * 1000; s.state = s.engine.tick!(s.state, DT, s.now); }
   check('trail older than its age limit disappears', s.state.skaters.a.trail.length <= 1);
+}
+
+// ---- turning is nearly as fast as going straight ----
+{
+  const s = setup({ x: 30, z: 30 }, { x: -10, z: 0 });
+  const tick = (x: number, z: number) => { s.state.skaters.a = { ...s.state.skaters.a, steerX: x, steerZ: z }; s.now += DT * 1000; s.state = s.engine.tick!(s.state, DT, s.now); };
+  const speed = () => Math.hypot(s.state.skaters.a.vx, s.state.skaters.a.vz);
+  for (let i = 0; i < 160; i++) tick(1, 0); // up to speed, heading east
+  const straight = speed();
+  let slowest = straight; let ticks = 0;
+  while (s.state.skaters.a.vx > -0.9 * straight && ticks < 400) { tick(-1, 0); slowest = Math.min(slowest, speed()); ticks++; } // a full U-turn (steering west)
+  check(`a U-turn keeps most of the speed (slowest ${slowest.toFixed(1)} of ${straight.toFixed(1)})`, slowest > 0.8 * straight);
+  check(`...and takes under a second (${(ticks * DT).toFixed(2)} s)`, ticks * DT < 1.0);
 }
 
 // ---- map size and penguin numbers scale with the players, like Snowball ----

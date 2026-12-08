@@ -57,7 +57,7 @@ fieldset { border: 1px solid #3a3a5c; border-radius: 0.75rem; padding: 0.75rem; 
 .snow-hud { position: absolute; inset: 0; pointer-events: none; color: #14213d; }
 .snow-timer { position: absolute; top: 0.6rem; left: 50%; transform: translateX(-50%); font-size: 2.6rem; font-weight: bold;
   color: #fff; text-shadow: 0 2px 6px rgba(20, 33, 61, 0.7); }
-.snow-standings { position: absolute; top: 0.6rem; left: 0.6rem; margin: 0; padding: 0.4rem 0.55rem; list-style: none;
+.snow-standings { position: absolute; top: 3.6rem; left: 0.6rem; margin: 0; padding: 0.4rem 0.55rem; list-style: none;
   background: rgba(20, 33, 61, 0.55); border-radius: 0.6rem; color: #fff; font-size: 0.8rem; display: flex; flex-direction: column; gap: 0.2rem; }
 .snow-standings li { display: flex; align-items: center; gap: 0.4rem; }
 .snow-standings li.me { font-weight: bold; }
@@ -141,7 +141,7 @@ fieldset { border: 1px solid #3a3a5c; border-radius: 0.75rem; padding: 0.75rem; 
 @keyframes winner-pop { from { opacity: 0; transform: scale(0.6) translateY(0.6rem); } to { opacity: 1; transform: scale(1) translateY(0); } }
 
 /* Sound on/off: a small round icon pinned to the top-right of every screen (above the game's touch layers). */
-.sound-btn { position: fixed; top: 0.6rem; right: 0.6rem; z-index: 50; width: 2.4rem; height: 2.4rem; padding: 0; border-radius: 50%;
+.sound-btn { position: fixed; top: 0.6rem; left: 0.6rem; z-index: 50; width: 2.4rem; height: 2.4rem; padding: 0; border-radius: 50%;
   font-size: 1.15rem; line-height: 1; display: grid; place-items: center; background: rgba(38, 38, 74, 0.85); color: #fff; }
 
 /* Spectator betting: pick a player, then a plus/minus for extra points of your own. */
@@ -225,7 +225,7 @@ fieldset { border: 1px solid #3a3a5c; border-radius: 0.75rem; padding: 0.75rem; 
 .starting-screen { position: fixed; top: 0; left: 0; width: 100vw; height: 100dvh; z-index: 1000; background: #eafcff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.4rem; padding: 1rem; }
 .starting-art { width: min(86vw, 30rem); aspect-ratio: 16 / 10; object-fit: cover; border-radius: 1rem; box-shadow: 0 0.6rem 2rem rgba(60, 100, 140, 0.35); animation: starting-in 1s ease-out both; }
 .starting-screen p { margin: 0; font-size: 2rem; font-weight: bold; color: #5a7d99; letter-spacing: 0.05em; text-align: center; animation: starting-in 1s ease-out 0.15s both; }
-.starting-screen.leaving { pointer-events: none; animation: starting-out 0.8s ease-in-out 0.35s both; }
+.starting-screen.leaving { pointer-events: none; animation: starting-out 0.8s ease-in-out both; } /* (no delay: it starts at the server's reveal moment, which is already REVEAL_LEAD_MS after the round began) */
 .starting-screen.leaving .starting-art, .starting-screen.leaving p { animation: none; }
 @keyframes starting-in { from { opacity: 0; transform: translateY(0.6rem) scale(0.97); } to { opacity: 1; transform: none; } }
 @keyframes starting-out { from { opacity: 1; } to { opacity: 0; } }
@@ -276,7 +276,7 @@ fieldset { border: 1px solid #3a3a5c; border-radius: 0.75rem; padding: 0.75rem; 
 @keyframes start-count-pop { 0% { transform: scale(1.7); opacity: 0; } 18% { transform: scale(1); opacity: 1; } 72% { transform: scale(0.96); opacity: 1; } 100% { transform: scale(0.9); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .start-count-num { animation-name: start-count-fade; } @keyframes start-count-fade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } } }
 
-/* Santa's Sack: the drag-and-launch pad (covers the screen like the steering joystick) and the little pull indicator under the finger. */
+/* Santa's Helpers: the drag-and-launch pad (covers the screen like the steering joystick) and the little pull indicator under the finger. */
 .throw-pad { position: fixed; inset: 0; z-index: 4; touch-action: none; user-select: none; -webkit-user-select: none; }
 .throw-base { position: fixed; width: 5rem; height: 5rem; margin: -2.5rem 0 0 -2.5rem; border-radius: 50%; border: 3px solid rgba(255, 255, 255, 0.6); background: rgba(255, 255, 255, 0.12); pointer-events: none; }
 .throw-knob { position: fixed; width: 2.4rem; height: 2.4rem; margin: -1.2rem 0 0 -1.2rem; border-radius: 50%; background: rgba(255, 93, 143, 0.9); box-shadow: 0 0 0 3px #fff; pointer-events: none; }
@@ -446,3 +446,22 @@ button.chip { cursor: pointer; }
 /* Roach Rumble: the right half of a roach's screen turns its camera (drag); the stick is on the left half. */
 .roach-look { position: absolute; top: 0; right: 0; width: 50%; height: 100%; z-index: 3; touch-action: none; pointer-events: auto; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 2.6rem; }
 .roach-look-hint { padding: 0.4rem 0.9rem; border-radius: 1rem; background: rgba(20, 33, 61, 0.55); color: #fff; font-weight: bold; letter-spacing: 0.05em; font-size: 0.85rem; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7); pointer-events: none; opacity: 0.8; }
+
+/* Frog Climb */
+.snow-screen.frog-screen { background: #cfe9ee; }
+.frog-screen .snow-hud { color: #14352b; }
+.frog-screen .snow-timer { color: #14352b; text-shadow: 0 1px 4px rgba(255, 255, 255, 0.8); }
+.frog-screen .snow-standings { background: rgba(255, 255, 255, 0.6); }
+.frog-screen .snow-size small { opacity: 0.55; font-weight: normal; }
+.frog-hint { bottom: 7.5rem; padding: 0 1rem; color: #14352b; text-shadow: 0 1px 4px rgba(255, 255, 255, 0.9); }
+.frog-vignette { position: absolute; inset: 0; pointer-events: none; z-index: 2; background: radial-gradient(ellipse at center, rgba(220, 40, 30, 0) 50%, rgba(220, 40, 30, 0.6) 100%); transition: opacity 0.12s linear; }
+.frog-zone { position: absolute; top: 0; bottom: 0; width: 50%; z-index: 5; touch-action: none; user-select: none; -webkit-user-select: none; display: flex; align-items: flex-end; justify-content: center; padding-bottom: calc(2.2rem + env(safe-area-inset-bottom)); }
+.frog-zone.left { left: 0; } .frog-zone.right { right: 0; }
+.frog-zone-hint { padding: 0.4rem 0.9rem; border-radius: 1rem; color: #fff; font-weight: bold; letter-spacing: 0.05em; font-size: 0.9rem; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); pointer-events: none; transition: opacity 0.1s; }
+.frog-zone.left .frog-zone-hint { background: rgba(74, 123, 216, 0.75); } .frog-zone.right .frog-zone-hint { background: rgba(58, 166, 85, 0.75); }
+.frog-zone.cooling .frog-zone-hint { opacity: 0.55; }
+
+/* Penguin Lasso: the arrow at the edge of the screen that points to your igloo while it is off screen. */
+.igloo-pointer { position: absolute; left: 0; top: 0; z-index: 3; display: none; flex-direction: column; align-items: center; gap: 2px; pointer-events: none; }
+.igloo-pointer-arrow { display: block; width: 34px; height: 34px; background: var(--c, #fff); clip-path: polygon(100% 50%, 15% 8%, 38% 50%, 15% 92%); filter: drop-shadow(0 0 2px #fff) drop-shadow(0 1px 3px rgba(0, 0, 0, 0.5)); }
+.igloo-pointer-dist { font: 700 0.75rem system-ui, sans-serif; color: #17324d; background: rgba(255, 255, 255, 0.85); border-radius: 999px; padding: 0 0.4rem; }

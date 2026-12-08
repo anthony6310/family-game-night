@@ -1,5 +1,8 @@
+import { useLatest } from './useLatest';
 import { StartCountdown, introProgress } from './StartCountdown';
 import { useEffect, useMemo, useRef } from 'react';
+import { audio } from '../audio/spatialAudio';
+import { blizzardWind } from '../audio/snowballSounds';
 import type { GameAction, Player, RoundResult, SnowballView } from '@fgn/shared';
 import { useRemainingMs } from './Countdown';
 import { Joystick } from './Joystick';
@@ -35,6 +38,7 @@ interface Props {
  * Loaded on demand (see LobbyPage) so the landing page doesn't download three.js.
  */
 export default function SnowballScreen({ game, players, colors, selfId, serverNow, sendAction, frozen = false, result = null, finishEndsAt = null }: Props) {
+  const latestGame = useLatest(game); // (the scene lives on, so what it reads must be the newest `game`: GO moves while phones get the game on screen)
   const container = useRef<HTMLDivElement>(null);
   const scene = useRef<SnowballScene | null>(null);
 
@@ -45,13 +49,16 @@ export default function SnowballScreen({ game, players, colors, selfId, serverNo
     [],
   );
 
+  // The sound of the place runs from the moment this screen is up until it goes away (the theme is played by the room screen: audio/gameThemes.ts).
+  useEffect(() => audio.startBed(blizzardWind, 0.3), []);
+
   // Create the 3D scene once; tear it down (freeing GPU memory) when the round screen closes.
   useEffect(() => {
     const s = new SnowballScene(container.current!, game.arenaRadius, game.terrain, styles, selfId);
     s.setBaseSpeed(game.speedRange.base);
     s.setMaxSpeedFactor(game.speedRange.max / game.speedRange.base);
     scene.current = s;
-    s.introFactor = () => introProgress(game.startsAt, serverNow()); // the camera's start-countdown move (see StartCountdown)
+    s.introFactor = () => introProgress(latestGame.current.startsAt, serverNow()); // the camera's start-countdown move (see StartCountdown)
     return () => {
       s.dispose();
       scene.current = null;

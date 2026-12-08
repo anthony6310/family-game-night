@@ -1,5 +1,5 @@
 /**
- * The SHAPE of a bag in Santa's Sack, as the physics sees it (the server judges every gift with these, and the phones draw the same volumes in the debug view).
+ * The SHAPE of a bag in Santa's Helpers, as the physics sees it (the server judges every gift with these, and the phones draw the same volumes in the debug view).
  * A bag is a sack that leans OUTWARD from the middle of its circular route, so its mouth faces away from the middle. Its axis runs from its base up through the middle of its mouth.
  * All sizes are in "mouths": multiply by the bag's mouth radius `r`.
  * A bag is OPEN or CINCHED SHUT (like a drawstring bag pulled tight): shut, its scoring zone is off and its neck is only a narrow gathered tip, so gifts bounce off the belly and the tip.
@@ -19,6 +19,16 @@ export const BAG_BELLY_CENTER = 0.95; // the ball for the belly is centered this
 export const BAG_BELLY_RADIUS = 1.35; // ...and is this big
 export const BAG_SHUT_NECK_RADIUS = 0.4; // cinched shut, the neck is gathered into a tip this wide...
 export const BAG_SHUT_TOP_EXTRA = 0.55; // ...and the gathered tip reaches this far above where the mouth was
+
+/**
+ * WHAT A BAG IS WORTH. Every bag has a number on its mouth: a gift that goes into it scores that many points for whoever threw it. At the start each bag is worth 1, 2 or 5 (the small ones are the
+ * most common, and there is at least one of each: see `SANTA_START_POINTS`). A bag that closes hides its number, and when it opens again it is worth the NEXT step up: 1 becomes 2, 2 becomes 5 and
+ * 5 becomes 10 (10 only ever comes from a 5 bag that has closed and reopened). Each bag closes once, so the server and the phones both work its value out from its starting number and `openAt`.
+ */
+export const SANTA_START_POINTS = [1, 2, 5];
+export const santaUpgrade = (points: number): number => (points <= 1 ? 2 : points <= 2 ? 5 : 10);
+/** What a bag is worth at server time `now`: its starting number until it has reopened, then the next step up. (While it is shut nothing can go in, and phones hide the number.) */
+export const santaBagPoints = (startPoints: number, openAt: number, now: number): number => (now >= openAt ? santaUpgrade(startPoints) : startPoints);
 
 export interface Point3 { x: number; y: number; z: number }
 

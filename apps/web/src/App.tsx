@@ -1,4 +1,6 @@
-import { Route, Routes } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { useRoom } from './room/RoomContext';
 import { RequireAccount, RequirePlayer } from './auth/guards';
 import { DevStatus } from './components/DevStatus';
 import { SoundButton } from './components/SoundButton';
@@ -11,6 +13,11 @@ import { PlayPage } from './pages/PlayPage';
 import { ProfilePage } from './pages/ProfilePage';
 
 export function App() {
+  // One browser is one player: whenever this tab holds a seat (a new tab that took it back, or a refresh), it belongs in the room, whatever page it opened on.
+  const { room } = useRoom();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => { if (room && pathname !== '/room' && pathname !== '/history' && pathname !== '/profile') navigate('/room', { replace: true }); }, [room, pathname, navigate]);
   return (
     <>
       <Routes>

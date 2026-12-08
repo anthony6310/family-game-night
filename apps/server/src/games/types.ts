@@ -30,6 +30,8 @@ export interface GameEngine<S = any> {
   getWinner(state: S): string | null;
   /** Per-player round score, shown on the results screen. */
   scores(state: S): Record<string, number>;
+  /** Team games only, optional: each team's total when it is NOT the plain sum of its players' scores (Broadside Battle takes points off a team when it is hit). */
+  teamScores?(state: S): Record<string, number>;
   /** A player left mid-round: drop them from the state. */
   removePlayer(state: S, playerId: string): S;
   /** The slice of state phones are allowed to see. */

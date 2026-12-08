@@ -5,12 +5,16 @@ import {
   type ServerToClientEvents, type TeamId,
 } from '@fgn/shared';
 import { useAuth } from '../auth/AuthContext';
+import { ClockSync } from '../lib/clockSync';
 import { SERVER_URL } from '../lib/serverUrl';
 import { supabase } from '../lib/supabase';
 
 type ClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
 const GUEST_TOKEN_KEY = 'fgn.guestToken';
+const PING_BURST = 5; // clock pings straight after connecting
+const PING_EVERY_MS = 2000; // then one every 2 s (a few bytes)
+const PING_TIMEOUT_MS = 3000;
 const readGuestToken = () => { try { return localStorage.getItem(GUEST_TOKEN_KEY) ?? undefined; } catch { return undefined; } };
 
 const ERROR_TEXT: Record<RoomError, string> = {
@@ -65,6 +69,8 @@ interface RoomContextValue {
   /** Host, step 2: pick the game. */
   updateSettings: (change: { gameId?: GameId | 'random'; teamSwap?: boolean; name?: string; password?: string | null }) => Promise<string | null>;
   setReady: (ready: boolean) => Promise<string | null>;
+  /** Tell the server the round's game is on this phone's screen and drawing smoothly (during the 'starting' step; the round's GO waits for every phone: GAME_RULES.md #8). */
+  reportLoaded: () => Promise<string | null>;
   /** Host: end the current game and go back to the lobby. */
   returnToLobby: () => Promise<string | null>;
   /** Send an in-game action (a tap). Fire-and-forget: the server's count is what matters. */
@@ -76,8 +82,11 @@ interface RoomContextValue {
   restoring: boolean;
   /** One-off message to show on the Play page (e.g. "The host closed the room"). */
   notice: string | null;
+  /** This tab was closed because the player took their seat in another tab: it stays quiet (no connection, no room list) until the player chooses to take the seat back with `takeOver`. */
+  replaced: boolean;
+  takeOver: () => void;
   clearNotice: () => void;
-  /** The server's current time (ms), estimated from the offset measured on the last update. */
+  /** The server's current time (ms), as this phone estimates it (see lib/clockSync.ts). */
   serverNow: () => number;
 }
 
@@ -89,16 +98,18 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const guestNameRef = useRef(guestName);
   guestNameRef.current = guestName;
   const [room, setRoom] = useState<RoomState | null>(null);
-  // serverTime - localTime, refreshed on every update. Phone clocks can be seconds off, so the
-  // countdown is shown relative to the SERVER's clock and every phone sees the same zero.
-  const clockOffset = useRef(0);
+  // serverTime - localTime. Phone clocks can be seconds off, so everything timed across phones (countdowns, the loading page lifting, GO) is drawn on the SERVER's clock and every
+  // phone sees the same zero. It is measured by pinging the server (and from the stamp on every message), and smoothed so it never jumps: see lib/clockSync.ts.
+  const clock = useRef(new ClockSync());
   const applyState = useCallback((state: RoomState) => {
-    clockOffset.current = state.serverTime - Date.now();
+    clock.current.update(state.serverTime);
     setRoom(state);
   }, []);
   const [selfId, setSelfId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(true); // (until we know whether a refreshed page still has a seat)
+  const [replaced, setReplaced] = useState(false);
+  const replacedRef = useRef(false); // the same, readable inside the socket callbacks
   const inRoomRef = useRef(false); // true once we hold a seat: a reconnect then asks for it back
 
   const disconnect = useCallback(() => {
@@ -129,7 +140,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       socket.on('room:state', applyState); // the server is the source of truth: just mirror it
       // Continuous games (Snowball) stream their state here many times a second. Merge it into the room.
       socket.on('game:view', (view, serverTime) => {
-        clockOffset.current = serverTime - Date.now();
+        clock.current.update(serverTime);
         setRoom((prev) => (prev && prev.phase === 'playing' ? { ...prev, game: view, serverTime } : prev));
       });
       socket.on('room:closed', () => {
@@ -142,6 +153,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       // Another connection of ours took over (a second tab): this one stops, and says why.
       socket.on('session:replaced', () => {
         inRoomRef.current = false;
+        replacedRef.current = true; setReplaced(true);
+        socket.disconnect(); socketRef.current = null; // (the dead connection is dropped, not kept: nothing in this tab reconnects by itself, so the two tabs can never fight over the seat)
         setRoom(null);
         setSelfId(null);
         setNotice('You joined from another tab or window, so this one was closed.');
@@ -152,6 +165,14 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       });
       // Every (re)connection while we hold a seat: ask for it back and take the fresh state.
       socket.on('connect', () => { if (inRoomRef.current) rejoin(socket, true); });
+      // Clock sync: a few pings straight after every (re)connection, then one every PING_EVERY_MS for as long as this connection is the current one.
+      const ping = () => {
+        if (!socket.connected) return;
+        const sentAt = Date.now();
+        socket.timeout(PING_TIMEOUT_MS).emit('clock:ping', (err, serverTime) => { if (!err && typeof serverTime === 'number') clock.current.ping(sentAt, serverTime); }); // (an old server never answers: the timeout drops it)
+      };
+      socket.on('connect', () => { for (let i = 0; i < PING_BURST; i++) setTimeout(ping, i * 150); });
+      const pinger = window.setInterval(() => { if (socketRef.current !== socket) window.clearInterval(pinger); else ping(); }, PING_EVERY_MS);
       socketRef.current = socket;
     }
     return socketRef.current;
@@ -177,7 +198,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const triedRestore = useRef(false);
   useEffect(() => {
     if (loading) return;
-    if (!hasIdentity || triedRestore.current || socketRef.current) { setRestoring(false); return; } // (nobody to restore, or a connection already exists: a room was made or joined)
+    if (!hasIdentity || triedRestore.current || socketRef.current || replacedRef.current) { setRestoring(false); return; } // (nobody to restore, or a connection already exists: a room was made or joined)
     triedRestore.current = true;
     const socket = getSocket();
     const giveUp = () => { socket.off('connect_error', giveUp); disconnect(); setRestoring(false); };
@@ -191,6 +212,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   // Sends one room request. Resolves with an error message, or null on success.
   function request(send: (socket: ClientSocket, ack: (res: Ack<JoinResult>) => void) => void): Promise<string | null> {
     return new Promise((resolve) => {
+      replacedRef.current = false; setReplaced(false); // (creating or joining a room is the player choosing this tab)
       const socket = getSocket();
       // A rejected handshake (bad token, empty name) surfaces as `connect_error`, not as an ack.
       const onConnectError = (err: Error) => {
@@ -223,6 +245,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     createRoom: (options) => request((s, ack) => (options ? s.emit('room:create', options, ack) : s.emit('room:create', ack))),
     joinRoom: (code, password, asSpectator) => request((s, ack) => s.emit('room:join', password || asSpectator ? { code, ...(password ? { password } : {}), ...(asSpectator ? { asSpectator: true } : {}) } : code, ack)),
     listRooms: () => new Promise((resolve) => {
+      if (replacedRef.current) return resolve({ rooms: [] }); // (a closed tab does not reconnect just to refresh a list)
       const socket = getSocket(); // (the connection is made if there isn't one yet: being logged in is all it takes to see the list)
       const onConnectError = (err: Error) => { disconnect(); resolve({ error: err.message }); };
       socket.once('connect_error', onConnectError);
@@ -241,14 +264,23 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     endSession: () => command((s, ack) => s.emit('session:end', ack)),
     updateSettings: (change) => command((s, ack) => s.emit('room:settings', change, ack)),
     setReady: (ready) => command((s, ack) => s.emit('player:ready', ready, ack)),
+    reportLoaded: () => command((s, ack) => s.emit('player:loaded', ack)),
     returnToLobby: () => command((s, ack) => s.emit('room:return-to-lobby', ack)),
     sendAction: (action) => socketRef.current?.emit('game:action', action),
     resetRoom: () => command((s, ack) => s.emit('room:reset', ack)),
     closeRoom: () => command((s, ack) => s.emit('room:close', ack)),
     restoring,
     notice,
+    replaced,
+    takeOver: () => {
+      replacedRef.current = false; setReplaced(false); setNotice(null);
+      const socket = getSocket();
+      socket.once('connect_error', () => { disconnect(); });
+      rejoin(socket, false); // (asks for the seat back; if there is none, the connection is dropped again)
+      socket.connect();
+    },
     clearNotice: () => setNotice(null),
-    serverNow: () => Date.now() + clockOffset.current,
+    serverNow: () => Date.now() + clock.current.offset,
     leaveRoom: () => {
       inRoomRef.current = false;
       socketRef.current?.emit('room:leave');

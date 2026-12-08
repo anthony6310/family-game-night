@@ -18,6 +18,7 @@ export interface Player {
 
 /** Host-controlled session settings. */
 import type { TeamId } from './teams';
+import type { NpcShip } from './pirateNpc';
 
 export interface RoomSettings {
   gameId: GameId | null; // null until the host picks a game
@@ -62,8 +63,10 @@ export type GameAction =
   | { type: 'look'; yaw: number } // Zoo Adoption: which way the volunteer faces (0 = south, +z), so others and spectators see it
   | { type: 'grab'; target: number } // Zoo Adoption: pick up animal number `target` (it must be within reach)
   | { type: 'give' } // Zoo Adoption: hand the animal you carry to the adoptee in front of you, or put it down if nobody is in reach
+  | { type: 'climb' } // Frog Climb: hop up the pole
+  | { type: 'swap' } // Frog Climb: scramble to the other side of the pole
   | { type: 'jump'; at: number } // Mountain Goats: a tap, made at `at` on the phone's idea of the server clock
-  | { type: 'throw'; x: number; z: number; power: number }; // Santa's Sack: throw a gift from your pile in the direction (x, z) on the floor, with `power` 0..1 (how far)
+  | { type: 'throw'; x: number; z: number; power: number }; // Santa's Helpers: throw a gift from your pile in the direction (x, z) on the floor, with `power` 0..1 (how far)
 
 /** Tap Race, as phones see it. */
 export interface TapRaceView {
@@ -257,10 +260,10 @@ export interface SantaBagView {
   radius: number;
   /** Its place on the route when the round starts (radians; the route turns at `orbit.speed` radians a second). */
   slot: number;
-  /** The player who controls the bag right now (the most gifts in it), or null when it is empty or tied (neutral). The bag takes this player's color. */
+  /** The player whose gift last scored in this bag, or null while it is empty (neutral). The bag takes this player's color and glows in it: a bit of fun feedback, it does not mean anyone owns the bag. */
   leader: string | null;
-  /** The gifts in the bag, oldest first, at most 5: the phones draw them as a heap in the mouth, each in its thrower's color. */
-  gifts: SantaBagGiftView[];
+  /** What a gift is worth in this bag at the start: 1, 2 or 5. After the bag has closed and reopened (`lid.openAt` has passed) it is worth the next step up (`santaBagPoints`: 2, 5 or 10). Phones show the number on the mouth, and hide it while the bag is shut. */
+  points: number;
   /** While the server clock is between `closeAt` and `openAt` the bag is cinched shut: nothing can go in it and gifts bounce off it. It strobes for `warnMs` before `closeAt`. */
   lid: { closeAt: number; openAt: number };
 }
@@ -269,14 +272,10 @@ export interface SantaBagView {
  * (p0, v0, t0) from the bounce and `bounces` goes up. `kind` is its shape (0..5) and `owner` gives it its color.
  */
 export interface SantaFlyingView { id: number; owner: string; kind: number; x0: number; y0: number; z0: number; vx: number; vy: number; vz: number; g: number; t0: number; bounces: number }
-/** A gift pushed out of a full bag to make room: drawn tumbling out of the bag's mouth and falling (a picture only; nothing is simulated). */
-export interface SantaKickedView { id: number; owner: string; kind: number; bag: number; at: number }
-/** One gift sitting in a bag: its thrower (the heap shows it in their color) and its shape. */
-export interface SantaBagGiftView { owner: string; kind: number }
 /** A gift that has just come down, at (x, y, z): into the bag `bag` (it went into its scoring zone and scored) or (null) onto the floor. Shown for a moment. */
-export interface SantaLandedView { id: number; owner: string; kind: number; x: number; y: number; z: number; bag: number | null; at: number }
+export interface SantaLandedView { id: number; owner: string; kind: number; x: number; y: number; z: number; bag: number | null; points: number; at: number }
 
-/** Santa's Sack, as phones see it. Streamed ~20 times a second while the round runs. */
+/** Santa's Helpers, as phones see it. Streamed ~20 times a second while the round runs. */
 export interface SantaSackView {
   gameId: 'santa-sack';
   startsAt: number;
@@ -295,11 +294,10 @@ export interface SantaSackView {
   lob: SantaLobParams;
   /** A drag shorter than this (as a power, 0..1) is not a throw. */
   throwMinPower: number;
-  /** How many bags each player controls right now (the player with the most bags at the end wins). Their gifts never run out. */
-  players: Record<string, { controlled: number }>;
+  /** Each player's points so far (the player with the most at the end wins). Their gifts never run out. */
+  players: Record<string, { points: number }>;
   flying: SantaFlyingView[];
   landed: SantaLandedView[];
-  kicked: SantaKickedView[];
 }
 
 /** What phones are told about a running round: one shape per game, told apart by `gameId`. */
@@ -317,6 +315,17 @@ export interface MountainGoatView {
   endsAt: number;
   seed: number;
   players: Record<string, GoatPlayerView>;
+}
+
+/** One frog on its pole in Frog Climb. `h` is its height (0..POLE_TOP), `side` the side of the pole it clings to (-1 left, +1 right) and `lean` the pole's bend (-1..1, see pole.ts). The `...At` times let phones start the hop, scramble and slip at the right moment. */
+export interface FrogPlayerView { h: number; side: -1 | 1; lean: number; readyAt: number; climbAt: number; swapAt: number; slipAt: number; finishedAt: number | null }
+/** Frog Climb, as phones see it: every player has their own pole and frog. */
+export interface FrogClimbView {
+  gameId: 'frog-climb';
+  startsAt: number;
+  endsAt: number;
+  seed: number; // (the obstacles are made from it: obstaclesFor)
+  players: Record<string, FrogPlayerView>;
 }
 
 /** One falling snowflake in Snowflake Match: its design, when its current fall began and the lane it began in (its place on the screen is worked out from these and the clock: see flakePose). */
@@ -376,6 +385,11 @@ export interface PirateShotView {
   hitLocal: [number, number, number] | null; // in the enemy ship's own frame
   splash: [number, number, number] | null;
   blocked: [number, number, number] | null; // struck the leaping whale here (the ball is gone and scores nothing)
+  npc: number | null; // the merchant ship it struck (then `hit` is true and `hitLocal` is in THAT ship's own frame, the one in the shooter's lane), or null
+}
+/** One merchant ship of the round's schedule (sailed in both teams' lanes), and how each team is getting on with sinking its own copy. */
+export interface PirateNpcView extends NpcShip {
+  state: Record<TeamId, { hits: number; need: number; sunkAt: number | null; byWhale: boolean }>; // hits so far, hits needed (players in the team + the kind's extra), the server time it sank, and whether it was the whale's splash that sank it (then nobody scored for it)
 }
 /** One cannon (one player) in Broadside Battle. */
 export interface PiratePlayerView {
@@ -386,7 +400,7 @@ export interface PiratePlayerView {
   wickAt: number | null; // server time the wick was lit (it burns WICK_MS), or null
   launchAt: number | null; // server time it will fire (wickAt + WICK_MS)
   readyAt: number; // server time it can be fired again
-  hits: number;
+  hits: number; // points this cannon has earned: the points of the merchant ships it sank, plus every hit it landed on the enemy ship in the fight
 }
 /** Broadside Battle, as phones see it. */
 export interface PirateBroadsideView {
@@ -395,7 +409,10 @@ export interface PirateBroadsideView {
   endsAt: number;
   t: number; // the server clock when this view was made
   teams: Record<string, TeamId>;
-  totals: Record<TeamId, number>; // each team's hits
+  totals: Record<TeamId, number>; // each team's score: merchant ships sunk, less a point for every hit the enemy ship lands on it in the fight (never below 0)
+  /** The sailing phase: for this many seconds the ships are far apart and merchant ships sail between them; then the ships close in and fight. 0 = no merchant ships (the older rules). */
+  npcSeconds: number;
+  npcs: PirateNpcView[];
   crew: Record<TeamId, number>; // how many cannons each ship has
   players: Record<string, PiratePlayerView>;
   shots: PirateShotView[]; // the recent ones
@@ -418,7 +435,7 @@ export interface RoachPlayerView {
   smackX: number;
   smackZ: number;
   readyAt: number; // the sandal only: when it is back in your hands (it is out of your control, floating back up, until then)
-  eating: boolean; // a roach only: it is sitting still next to a piece of food and eating it right now
+  eating: boolean; // a roach only: it is next to a piece of food, facing it, and eating it right now
   smackHit: boolean; // the sandal only: the last smack squashed a roach (so it is stuck in the guts for longer)
 }
 /** A piece of food on the floor. */
@@ -448,7 +465,7 @@ export interface RoachHuntView {
   poisonAt: number | null;
 }
 
-export type GameView = RoachHuntView | PirateBroadsideView | AdoptionDayView | SnowflakeMatchView | MountainGoatView | TapRaceView | SnowballView | PenguinLassoView | FishingView | SantaSackView | TugOfWarView;
+export type GameView = FrogClimbView | RoachHuntView | PirateBroadsideView | AdoptionDayView | SnowflakeMatchView | MountainGoatView | TapRaceView | SnowballView | PenguinLassoView | FishingView | SantaSackView | TugOfWarView;
 
 /** A spectator's bet on one player to win a round. With no stake it is a free bet worth 1 victory point if it wins. With a stake, the spectator puts up victory points of their own and wins (or loses) exactly that many. */
 export interface Bet {
@@ -528,8 +545,14 @@ export interface RoomState {
   teamCountdownEndsAt: number | null;
   /** The roulette (only when the host picked Random): the game the server chose, and when the spin starts and ends (server clock). Everyone's carousel lands on `gameId` at `endsAt`. */
   roulette: { gameId: GameId; startsAt: number; endsAt: number } | null;
-  /** Server clock when the 'starting' (flash) step ends and the round begins, or null. */
+  /** Server clock when the MINIMUM time of the 'starting' (flash + loading) step is over, or null (also null once it has passed: the step then only waits for the phones). */
   startingEndsAt: number | null;
+  /** Server clock: the latest the 'starting' step can last (the safety net for a phone that never finishes loading), or null. */
+  startingDeadline: number | null;
+  /** Server clock: the moment the loading page lifts on every phone (the round's GO is the intro after it). Set when the 'starting' step's wait is over; null before that and outside a round. */
+  revealAt: number | null;
+  /** A number that changes for every round (the game's `startsAt` moves, so it cannot name the round): screens use it as their React key. */
+  roundId: number;
   settings: RoomSettings;
   /** Every member's team (team games use it; everyone always has one, picked at random when they joined). */
   teams: Record<string, TeamId>;
@@ -542,7 +565,7 @@ export interface RoomState {
    * left: the server keeps their wins so they can still be named the winner.
    */
   scores: Record<string, number>;
-  game: GameView | null; // while phase is 'playing' or 'finish' (frozen during the finish sequence)
+  game: GameView | null; // while phase is 'starting' (the round is made but its clock is provisional: phones build it under the loading page), 'playing' or 'finish' (frozen during the finish sequence)
   result: RoundResult | null; // while phase is 'finish' or 'results'
   /** Decided rounds played this session. Draws are replayed and don't count. */
   roundsPlayed: number;
@@ -646,6 +669,10 @@ export interface ClientToServerEvents {
   /** Pick your color (one of PLAYER_COLORS that nobody else has). Lobby/countdown only. It is your color in every game. */
   'player:color': (color: string, ack?: (res: Ack<null>) => void) => void;
   'player:ready': (ready: boolean, ack?: (res: Ack<null>) => void) => void;
+  /** This phone has the round's game on its screen (under the loading page) and is drawing it smoothly. Sent during the 'starting' step; the round's GO is set once everyone has sent it, or when STARTING_MAX_MS runs out. Refused outside that step. */
+  'player:loaded': (ack?: (res: Ack<null>) => void) => void;
+  /** Clock sync: the server answers at once with its own clock (ms). The phone times the round trip, so it knows the server's clock to within half of it (see clockSync.ts). */
+  'clock:ping': (ack: (serverTime: number) => void) => void;
   /**
    * Spectators only, lobby/countdown: bet on a player to win the round (`targetId`, or null to take the bet back), putting up
    * `stake` victory points of your own (0..your points). With no stake: win +1, and you can't lose anything. With a stake: win that many points, lose that many.

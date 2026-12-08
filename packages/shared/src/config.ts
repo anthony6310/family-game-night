@@ -45,6 +45,8 @@ export const FINISH_SECONDS = 3;
 export const OWN_VIEW_SECONDS = 1.5;
 export const WINNER_SECONDS = 4;
 export const WINNER_FINISH_SECONDS = OWN_VIEW_SECONDS + WINNER_SECONDS;
+/** Broadside Battle's winning sequence: after the usual own view, the losing team's ship SINKS for this long (the camera is already on the scene), and then comes the usual winner moment. */
+export const PIRATE_SINK_SECONDS = 6;
 // Tap Race's original names for the same thing (kept so older code and tests still read naturally).
 export const TAP_RACE_OWN_BUTTON_SECONDS = OWN_VIEW_SECONDS;
 export const TAP_RACE_WINNER_SECONDS = WINNER_SECONDS;
@@ -69,14 +71,14 @@ export const UNDERDOG_SECONDS = 5;
 /** How long a Penguin Lasso round lasts. */
 export const PENGUIN_SECONDS = 60;
 
-/** How long a Santa's Sack round lasts. */
+/** How long a Santa's Helpers round lasts. */
 export const SANTA_SECONDS = 60;
 export const GOAT_SECONDS = 45; // Closing the Gap
 export const FLAKE_SECONDS = 60; // Snowflake Match
 export const PIRATE_SECONDS = 90; // Broadside Battle
 export const SHELTER_SECONDS = 90; // Zoo Adoption
 export const SHELTER_PAN_SECONDS = 7; // Zoo Adoption's opening: the camera pans along the adopters (the countdown follows it)
-/** The color of a bag in Santa's Sack that nobody is winning (a leather brown that is NOT one of PLAYER_COLORS, so it is never mistaken for a player). */
+/** The color of a bag in Santa's Helpers that nobody is winning (a leather brown that is NOT one of PLAYER_COLORS, so it is never mistaken for a player). */
 export const SANTA_NEUTRAL_BAG_COLOR = '#8b6b45';
 
 /** The animals on the ice in Penguin Lasso, and how many victory points each is worth once it is cashed in at the igloo. */
@@ -123,7 +125,18 @@ export const GAME_INTRO_SECONDS = GAME_INTRO_HOLD_SECONDS + GAME_INTRO_COUNT_SEC
 
 export const START_FLASH_IN_MS = 600;
 export const START_FLASH_OUT_MS = 1400;
-export const STARTING_MS = 3500; // how long the 'starting' step lasts: 3.5 s
+export const STARTING_MS = 3500; // how long the 'starting' step lasts AT LEAST: 3.5 s
+/**
+ * The 'starting' step is also the LOADING step (GAME_RULES.md #8), and STARTING_MS is only its MINIMUM. The round is created when the step begins, so every phone gets the real game and
+ * builds it on its own screen, under the loading page, while the page is up. The round then waits until every phone has reported (`player:loaded`) that the game is on its screen and drawing
+ * smoothly, so a slow phone never starts frozen or misses the opening. STARTING_MAX_MS is the safety net: a phone that never reports (stuck, a very slow device) cannot hold the room for longer than this.
+ */
+export const STARTING_MAX_MS = 20_000;
+/**
+ * When the wait is over the server announces ONE moment, `revealAt`, this far ahead, and GO is the intro after it. Every phone lifts the loading page at `revealAt` on the server's
+ * clock (not when its message happens to arrive), so every screen is revealed, holds still, counts 3, 2, 1 and says GO together. The lead covers the message's trip to a phone on Wi-Fi.
+ */
+export const REVEAL_LEAD_MS = 350;
 
 /**
  * Rooms are found in a LIST (not by a code). The host names the room (this name is used if they don't), and may add a password. Names and
@@ -144,7 +157,7 @@ export const FISH_POINTS: Record<FishKind, number> = { school: 1, regular: 3, bi
 export const FISH_KINDS: FishKind[] = ['school', 'regular', 'big']; // (the order of `kinds` counts in the view)
 
 /** How long a player's seat is held after their connection drops (a page refresh, a bad signal) before they are counted as having left (GAME_RULES.md #15). */
-export const RECONNECT_GRACE_SECONDS = 45;
+export const RECONNECT_GRACE_SECONDS = 30;
 
 /**
  * Tug of War's closing sequence (GAME_RULES.md #18), after the 15 seconds are up: the teams STRAIN (anticipation), the winners give one massive PULL, the losers FALL while the winners stand
@@ -154,3 +167,4 @@ export const TUG_STRAIN_SECONDS = 1.5;
 export const TUG_PULL_SECONDS = 0.7;
 export const TUG_FALL_SECONDS = 1.7;
 export const TUG_CLOSING_SECONDS = TUG_STRAIN_SECONDS + TUG_PULL_SECONDS + TUG_FALL_SECONDS; // 3.9
+export const FROG_SECONDS = 60; // Frog Climb: the time cap (the first frog to the top wins sooner)

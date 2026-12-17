@@ -1,3 +1,4 @@
+import TapOverlay from './TapOverlay';
 import { useLatest } from './useLatest';
 import { StartCountdown, introProgress } from './StartCountdown';
 import { useStarted } from './useStarted';
@@ -131,6 +132,7 @@ export default function TapRaceScreen({ game, players, colors, selfId, serverNow
       <StartCountdown goAt={game.startsAt} serverNow={serverNow} />
       {/* The board. For a player, a tap on it presses their button. (touch-action is off in CSS, so a tap is never a scroll or zoom.) */}
       <div className="snow-canvas" ref={container} onPointerDown={onTap} onContextMenu={(e) => e.preventDefault()} />
+      {isPlayer && <TapOverlay label="Tap to race" active={started && !frozen && !over} roundKey={game.startsAt} />}
 
       <div className="snow-hud">
         <div className="snow-timer">{over ? 'Time!' : Math.ceil(remainingMs / 1000)}</div>
@@ -143,7 +145,6 @@ export default function TapRaceScreen({ game, players, colors, selfId, serverNow
             </li>
           ))}
         </ul>
-        {isPlayer && !frozen && !over && best <= 1 && <p className="snow-hint">Tap as fast as you can!</p>}
       </div>
 
       {winnerMoment && result && <WinnerBanner result={result} players={players} />}

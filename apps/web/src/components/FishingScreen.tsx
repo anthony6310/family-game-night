@@ -106,12 +106,11 @@ export default function FishingScreen({ game, players, colors, selfId, serverNow
           ))}
         </ul>
         {!casting && !frozen && <p className="fish-depth" title="How deep your hook is">Depth {Math.max(0, Math.round(((game.hookDepth - game.endDepth) / (game.depth - game.endDepth)) * 100))} m</p>}
-        {isPlayer && !frozen && !casting && <p className="snow-hint fish-hint">Slide your hook left and right to line it up with a fish&apos;s mouth, and up a little to reach higher · drag or WASD</p>}
       </div>
 
       {winnerMoment && result && <WinnerBanner result={result} players={players} />}
 
-      {isPlayer && !frozen && !casting && <Joystick onChange={setStick} />}
+      {isPlayer && !frozen && <Joystick onChange={setStick} disabled={casting} />}
       {!isPlayer && !frozen && <SpectatorControls camera={camera} />}
     </div>
   );

@@ -1,16 +1,8 @@
-import { Icon } from '../Icon';
-import type { PointerEvent } from 'react';
+import { ActionZone } from '../ActionZone';
 
 /** The big on-screen SPRINT button: hold it to sprint (+50% speed, using stamina). Sits above the steering stick's touch layer, so pressing it never steers. */
-export function SprintButton({ onHold, active }: { onHold: (on: boolean) => void; active: boolean }) {
-  const down = (e: PointerEvent) => { e.preventDefault(); e.stopPropagation(); (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); onHold(true); };
-  const up = (e: PointerEvent) => { e.stopPropagation(); onHold(false); };
-  return (
-    <button className={active ? 'sprint-btn on' : 'sprint-btn'} aria-label="Sprint: hold to run faster"
-      onPointerDown={down} onPointerUp={up} onPointerCancel={up} onContextMenu={(e) => e.preventDefault()}>
-      <Icon name="bolt" /><span>SPRINT</span>
-    </button>
-  );
+export function SprintButton({ onHold }: { onHold: (on: boolean) => void; active?: boolean }) {
+  return <ActionZone className="zone-action-small zone-sprint" label="SPRINT" onPress={() => onHold(true)} onRelease={() => onHold(false)} />;
 }
 
 /**

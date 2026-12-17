@@ -1,3 +1,4 @@
+import TapOverlay from './TapOverlay';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FALL_MS, JUMP_MS, JUMP_TAP_GAP_MS, judgeJump, type GameAction, type GoatPlayerView, type MountainGoatView, type Player, type RoundResult } from '@fgn/shared';
 import { useLatest } from './useLatest';
@@ -92,6 +93,7 @@ export default function MountainGoatScreen({ game, players, colors, selfId, serv
     <div className="snow-screen goat-screen">
       <StartCountdown goAt={game.startsAt} serverNow={serverNow} />
       <div className="snow-canvas" ref={container} onPointerDown={onTap} onContextMenu={(e) => e.preventDefault()} />
+      {isPlayer && <TapOverlay label="Tap to jump" active={started && !frozen && !over} roundKey={game.startsAt} />}
       <div className="snow-hud">
         <div className="snow-timer">{over ? 'Time!' : Math.ceil(remainingMs / 1000)}</div>
         <ul className="snow-standings">
@@ -103,7 +105,6 @@ export default function MountainGoatScreen({ game, players, colors, selfId, serv
             </li>
           ))}
         </ul>
-        {isPlayer && started && !frozen && !over && jumpsOf(selfId!) === 0 && <p className="snow-hint">Tap when the ring reaches the next ledge!</p>}
       </div>
       {winnerMoment && result && <WinnerBanner result={result} players={players} />}
       {!isPlayer && !frozen && <SpectatorControls camera={camera} />}

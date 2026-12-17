@@ -1,3 +1,4 @@
+import TapOverlay from './TapOverlay';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CLIMB_COOLDOWN_MS, POLE_TOP, bendStress, SWAP_COOLDOWN_MS, type FrogClimbView, type GameAction, type Player, type RoundResult } from '@fgn/shared';
 import { useLatest } from './useLatest';
@@ -106,15 +107,13 @@ export default function FrogClimbScreen({ game, players, colors, selfId, serverN
             </li>
           ))}
         </ul>
-        {isPlayer && started && !frozen && !over && (shown?.h ?? 0) === 0 && <p className="snow-hint frog-hint">Tap the right side to climb. Tap the left side to swap sides before the pole turns red, and to dodge the thorns!</p>}
       </div>
+      {isPlayer && <TapOverlay zones={['Tap to swap sides', 'Tap to climb']} active={started && !frozen && !over} roundKey={game.startsAt} />}
       {isPlayer && !frozen && (
         <>
           <div className={`frog-zone left${cooling ? ' cooling' : ''}`} onPointerDown={(e) => { e.preventDefault(); act('swap'); }} aria-label="Tap to swap sides">
-            {started && !over && <span className="frog-zone-hint">TAP TO SWAP SIDES</span>}
           </div>
           <div className={`frog-zone right${cooling ? ' cooling' : ''}`} onPointerDown={(e) => { e.preventDefault(); act('climb'); }} aria-label="Tap to climb">
-            {started && !over && <span className="frog-zone-hint">TAP TO CLIMB</span>}
           </div>
         </>
       )}

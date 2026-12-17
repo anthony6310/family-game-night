@@ -105,7 +105,6 @@ export default function SantaSackScreen({ game, players, colors, selfId, serverN
             </li>
           ))}
         </ul>
-        {isPlayer && !frozen && <p className="snow-hint">Pull back to aim, let go to throw · the harder you pull, the farther it flies · every bag shows what a gift in it is worth (1, 2 or 5): score the most points to win · bags that flash are about to be cinched shut and bounce gifts away, and a bag that reopens is worth more!</p>}
       </div>
 
       {winnerMoment && result && <WinnerBanner result={result} players={players} />}

@@ -1,26 +1,10 @@
-import { useRef, type PointerEvent } from 'react';
+import { Joystick } from '../Joystick';
 
 /**
- * The right half of the screen: drag to look around (a mouse drag works too). It only reports how far the pointer moved since the last event.
- * The walking stick is the shared `Joystick`, put on the left half.
+ * The camera stick: the bottom right of the screen (under the action zone). A real stick: hold a direction and the view keeps turning (see
+ * `Joystick`'s look kind); it draws the same ghostly stick as the walking one, resting at the bottom right.
+ * The walking stick is the shared `Joystick` on the left (`zone-move`).
  */
 export function LookPad({ onTurn }: { onTurn: (dx: number, dy: number) => void }) {
-  const active = useRef<number | null>(null);
-  const last = useRef({ x: 0, y: 0 });
-
-  function down(e: PointerEvent<HTMLDivElement>) {
-    if (active.current !== null) return;
-    active.current = e.pointerId;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    last.current = { x: e.clientX, y: e.clientY };
-  }
-  function move(e: PointerEvent<HTMLDivElement>) {
-    if (e.pointerId !== active.current) return;
-    onTurn(e.clientX - last.current.x, e.clientY - last.current.y);
-    last.current = { x: e.clientX, y: e.clientY };
-  }
-  function end(e: PointerEvent<HTMLDivElement>) {
-    if (e.pointerId === active.current) active.current = null;
-  }
-  return <div className="fp-look" onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onContextMenu={(e) => e.preventDefault()} />;
+  return <Joystick onTurn={onTurn} className="zone-look zone-look-short" rest="right" />;
 }

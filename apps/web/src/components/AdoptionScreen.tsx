@@ -1,3 +1,4 @@
+import { ActionZone } from './ActionZone';
 import { StartCountdown } from './StartCountdown';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { kindName, type AdoptionDayView, type GameAction, type Player, type RoundResult } from '@fgn/shared';
@@ -145,18 +146,15 @@ export default function AdoptionScreen({ game, players, colors, selfId, serverNo
           ))}
         </ul>
         {isPlayer && !frozen && started && <div className="fp-dot" />}
-        {isPlayer && !frozen && !carried && <p className="snow-hint">Find an animal an adopter wants (it lights up when you are close), pick it up, and hand it over from the yellow pad in front of them · left thumb walks, right thumb looks</p>}
       </div>
 
       {winnerMoment && result && <WinnerBanner result={result} players={players} />}
 
       {live && (
         <>
-          <Joystick onChange={setStick} className="half-left" />
+          <Joystick onChange={setStick} className="zone-move" />
           <LookPad onTurn={turn} />
-          <button className={`fp-action${buttonReady ? ' ready' : ''}${ui.carrying && ui.nearAdoptee ? ' give' : ''}`} onPointerDown={(e) => { e.stopPropagation(); act(); }} disabled={!buttonReady}>
-            {buttonLabel}
-          </button>
+          <ActionZone className="zone-action-small" label={buttonLabel} disabled={!buttonReady} onPress={act} />
         </>
       )}
       {!isPlayer && !frozen && <SpectatorControls camera={camera} />}

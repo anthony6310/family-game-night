@@ -24,7 +24,7 @@ Rules that bite: keep every time in state as an absolute server time from `init`
 
 ## The phases around a game (all automatic)
 
-`lobby` -> `countdown` (3-2-1) -> [`roulette`] -> [`teams`] -> [`underdog`] -> `starting` (flash and loading page) -> `playing` -> `finish` (winner moment) -> `results` -> back to `lobby`. (Brackets: only in some cases. See `room-and-lobby.md`.)
+`lobby` -> `countdown` (3-2-1) -> [`roulette`] -> [`teams`] -> `starting` (flash and loading page) -> `playing` -> `finish` (winner moment) -> `results` -> back to `lobby`. (Brackets: only in some cases. See `room-and-lobby.md`.)
 
 - **Loading step** (rule 8): the round is created when `starting` begins with a provisional clock; every phone mounts the real game screen under the loading page and reports `player:loaded` once drawing smoothly (`apps/web/src/lib/settle.ts`); the server waits at least `STARTING_MS` (3.5 s), at most `STARTING_MAX_MS` (20 s), then announces one `revealAt` moment and `beginPlay` shifts the engine's clock to match. Per game you only supply a tile picture (`GAME_IMAGES`) and a `GAME_LOADERS` entry in `apps/web/src/pages/LobbyPage.tsx`.
 - **In-game start** (rules 10, 11): every game gets a 2 s static buffer (`GAME_INTRO_HOLD_SECONDS`), then either the standard "3, 2, 1, GO" with the camera gliding from an overview to the player's view (`StartCountdown`, `introProgress`, scene `introFactor`) or its own opening (`introSeconds: 0` or a longer value in `games.ts`, with `goAt` set to when control starts). No control before GO: the server ignores early actions and screens use `useStarted`.
@@ -62,7 +62,7 @@ Own openings and closings today: Fishing (own opening, `introSeconds: 0`, longer
 | Team UI | `components/TeamPanel.tsx`, `components/lobby/TeamStep.tsx` | picking teams |
 | Sheets, players strip, icons | `components/lobby/Sheet.tsx`, `PlayersStrip.tsx`, `components/Icon.tsx` | panels and status; no emojis in the UI (rule 20), use `Icon` or text |
 | Name tags | `components/labelTexture.ts` | floating names in 3D, drawn on a top layer |
-| Spectator follow camera | `spectate/` (`useSpectatorCamera`, `SpectatorControls`, `SpectatorRig`) | game screens today (follow a player; there is no free camera). Scheduled for removal with spectators |
+| Spectator follow camera | `spectate/` (`useSpectatorCamera`, `SpectatorControls`, `SpectatorRig`) | game screens still contain it, but nobody is a spectator any more (MVP 2), so it never shows; a screen's `isPlayer` is always true. Dead code to be removed in the final cleanup |
 
 A game screen's props are standard: `game`, `players`, `colors`, `selfId`, `serverNow`, `sendAction`, `frozen`, `result`, `finishEndsAt`, mounted by `LobbyPage` with `key={room.roundId}`. Names and colors are captured once at round start.
 
@@ -78,7 +78,7 @@ Engine test (no sockets), net test (in-process server via `createGameServer` wit
 
 - `LobbyPage.tsx` passes `room.colors` (players' own colors, not team colors) to Tug of War's screen, unlike the other team games; per rule 18 that game draws bodies and totals in team colors and hats in each player's own color.
 - Snowball is archived (`archived: true`): hidden from the picker, carousel and Random, but still compiled and tested. Penguin Lasso and Fishing share Snowball's steering hook, so never delete it blindly.
-- Rules about spectators, bets and the underdog (3, 5) describe features scheduled for removal in the main game migration.
+- Rules 3 (spectators) and 5 (underdog) in `GAME_RULES.md`, and the bet parts of rules 13, 17, 19 and 21, describe features that were removed in MVP 2 of the main game migration. A new game no longer needs spectator support.
 
 ## Planned change
 

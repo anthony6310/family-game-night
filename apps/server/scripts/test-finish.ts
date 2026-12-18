@@ -90,7 +90,7 @@ try {
     && errorOf(await cmd((r) => a.socket.emit('room:return-to-lobby', r))) === 'WRONG_PHASE');
   const late = await guest('Late');
   const lateJoin = await join(late, code);
-check('input stopped: someone joining during the finish sequence can only watch', lateJoin.ok && lateJoin.data.room.watchingIds.includes(late.id));
+check('input stopped: someone joining during the finish sequence is refused (a round is still running)', !lateJoin.ok && lateJoin.error === 'GAME_IN_PROGRESS');
   late.socket.emit('room:leave'); // (a spectator has to ready for every round, so they step out to keep this test about the finish)
 
   // ---- then the summary, then the next round ----

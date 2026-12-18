@@ -28,4 +28,4 @@ These are **living guides, not law**. Align with them when practical. When a fea
 
 ## Planned changes affecting these guides
 
-The main game migration (plan in `docs/mvps/main-game/`, temporary) will remove Supabase accounts, spectators, betting and the underdog, and add a layer above the mini-game pipeline. Each MVP lists which guides it updates.
+The main game migration (plan in `docs/mvps/main-game/`, temporary) has removed Supabase accounts (MVP 1) and spectators, betting and the underdog (MVP 2), and will add a layer above the mini-game pipeline. Each MVP lists which guides it updates.

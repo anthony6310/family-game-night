@@ -98,7 +98,7 @@ try {
   // ---- mid-game rules ----
   const late = await guest('Late');
   const lateJoin = await join(late, A.code);
-  check('joining mid-game is allowed, but as a watcher (not a player)', lateJoin.ok && lateJoin.data.room.watchingIds.includes(lateJoin.data.playerId));
+  check('joining mid-game is refused: nobody can join a round that is running', !lateJoin.ok && lateJoin.error === 'GAME_IN_PROGRESS');
   check('settings are locked mid-game', errorOf(await settings(host, { gameId: 'snowball' })) === 'WRONG_PHASE');
   check('only the host can return to lobby', errorOf(await backToLobby(bob)) === 'NOT_HOST');
   check('host returns everyone to lobby; Ready cleared, game and the confirmed rounds kept',

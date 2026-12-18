@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { TEAM_COLORS, TEAM_NAMES, WINNER_SECONDS, type Player, type RoundResult } from '@fgn/shared';
 import { audio } from '../audio/spatialAudio';
-import { Icon } from './Icon';
 import { drawChime, drumrollFor, victoryFanfare } from '../audio/gameSounds';
 
 /**
@@ -23,42 +22,27 @@ export function vpScale(points: number): number {
   return 1 + 1.4 * (1 - Math.exp(-(Math.max(1, points) - 1) / 6));
 }
 
-const MAX_BETTORS_SHOWN = 10; // a big room could have many winning bettors: show the biggest wins and count the rest
-
 /**
- * "The winner is X +1" (or "It's a draw!"), big and centred near the top of the game view.
- * - If the underdog won (outright, or because they were tied for first in a draw) a line under the name says so and shows the
- *   bonus they collected, drawn bigger the more it is.
- * - If spectators bet on the winner, the heading becomes "The winners are" and the winning bettors are listed underneath in a
- *   smaller font, each with what they won (1 for a free bet, or the points they put up), the number growing with the amount.
- *   (Nobody's bets are shown otherwise: only who won, and how much.)
- * With neither (for instance a game with no spectators) it stays "The winner is". `players` is where the bettors' names come from.
+ * "The winner is X +1" (or "It's a draw!"), big and centred near the top of the game view. In a team game it names the winning team and lists its members.
+ * `players` is where the member names come from.
  */
 export function WinnerBanner({ result, players }: { result: RoundResult; players: Player[] }) {
   // A dark see-through layer over the game (about 40%), so the text is easy to read while the game still shows through behind it.
   const backdrop = <div className="winner-backdrop" aria-hidden="true" />;
-  // A TEAM game: the camera is panned right out and the banner names the winning team (every member of it won a point), with the winning bettors as usual.
+  // A TEAM game: the camera is panned right out and the banner names the winning team (every member of it won a point).
   if (result.team && result.team.winner) {
     const team = result.team.winner;
-    const teamNames = new Map(players.map((p) => [p.id, p.name]));
-    const bettors = result.winningBettors.filter((b) => b.delta > 0 && teamNames.has(b.bettorId)).sort((a, b) => b.delta - a.delta).slice(0, MAX_BETTORS_SHOWN);
+    const names = new Map(players.map((p) => [p.id, p.name]));
     return (
       <>
         {backdrop}
         <div className="winner-banner" role="status">
-          <span>{bettors.length > 0 ? 'The winners are' : 'The winner is'}</span>
+          <span>The winner is</span>
           <strong style={{ color: TEAM_COLORS[team] }}>
             {result.team.names?.[team] ?? TEAM_NAMES[team]}
             <em className="winner-vp" style={{ fontSize: `${0.5 * vpScale(1)}em`, color: '#fff' }}>+1 each</em>
           </strong>
-          <p className="winner-underdog">{result.team.members[team].map((id) => teamNames.get(id) ?? 'a player').join(' · ')}</p>
-          {bettors.length > 0 && (
-            <ul className="winner-bettors" aria-label="Winning bets">
-              {bettors.map((b) => (
-                <li key={b.bettorId}>{teamNames.get(b.bettorId)}<em className="winner-vp" style={{ fontSize: `${vpScale(b.delta)}em` }}>+{b.delta}</em></li>
-              ))}
-            </ul>
-          )}
+          <p className="winner-underdog">{result.team.members[team].map((id) => names.get(id) ?? 'a player').join(' · ')}</p>
         </div>
       </>
     );
@@ -73,40 +57,16 @@ export function WinnerBanner({ result, players }: { result: RoundResult; players
       </>
     );
   }
-  const names = new Map(players.map((p) => [p.id, p.name]));
-  const winningBettors = result.winningBettors
-    .filter((b) => b.delta > 0 && names.has(b.bettorId))
-    .sort((a, b) => b.delta - a.delta);
-  const shown = winningBettors.slice(0, MAX_BETTORS_SHOWN);
-  const plural = winningBettors.length > 0; // the round's winner plus at least one winning bettor
-  const underdog = result.underdog;
   return (
     <>
-    {backdrop}
-    <div className="winner-banner" role="status">
-      <span>{plural ? 'The winners are' : 'The winner is'}</span>
-      <strong>
-        {result.winner.name}
-        <em className="winner-vp" style={{ fontSize: `${0.5 * vpScale(1)}em` }}>+1</em>
-      </strong>
-      {underdog && (
-        <p className="winner-underdog">
-          <Icon name="alert" /> {underdog.byDraw ? 'The underdog wins the draw!' : 'The underdog wins!'}
-          {underdog.bonus > 0 && <em className="winner-vp" style={{ fontSize: `${vpScale(underdog.bonus)}em` }}>+{underdog.bonus}</em>}
-        </p>
-      )}
-      {shown.length > 0 && (
-        <ul className="winner-bettors" aria-label="Winning bets">
-          {shown.map((b) => (
-            <li key={b.bettorId}>
-              {names.get(b.bettorId)}
-              <em className="winner-vp" style={{ fontSize: `${vpScale(b.delta)}em` }}>+{b.delta}</em>
-            </li>
-          ))}
-          {winningBettors.length > shown.length && <li className="more">+{winningBettors.length - shown.length} more</li>}
-        </ul>
-      )}
-    </div>
+      {backdrop}
+      <div className="winner-banner" role="status">
+        <span>The winner is</span>
+        <strong>
+          {result.winner.name}
+          <em className="winner-vp" style={{ fontSize: `${0.5 * vpScale(1)}em` }}>+1</em>
+        </strong>
+      </div>
     </>
   );
 }

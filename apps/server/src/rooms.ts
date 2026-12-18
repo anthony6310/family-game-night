@@ -3,12 +3,12 @@ import { randomInt } from 'node:crypto';
 import { hashPassword, verifyPassword } from './passwords';
 import { avatarUrlFor, cleanDisplayName } from './profile';
 import {
-  PLAYER_COLORS, MIN_STAKE, UNDERDOG_MIN_PLAYERS, UNDERDOG_SECONDS,
-  COUNTDOWN_SECONDS, FINISH_SECONDS, RANDOM_GAME, ROULETTE_SECONDS, GAME_INTRO_COUNT_SECONDS, GAME_INTRO_HOLD_SECONDS, ACTIVE_GAMES, GAMES, MAX_PLAYERS, MAX_SPECTATORS, RESULTS_SECONDS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH,
+  PLAYER_COLORS,
+  COUNTDOWN_SECONDS, FINISH_SECONDS, RANDOM_GAME, ROULETTE_SECONDS, GAME_INTRO_COUNT_SECONDS, GAME_INTRO_HOLD_SECONDS, ACTIVE_GAMES, GAMES, MAX_PLAYERS, RESULTS_SECONDS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH,
   FLAKE_SECONDS, FROG_SECONDS, GOAT_SECONDS, PIRATE_SECONDS, SHELTER_SECONDS, PENGUIN_SECONDS, SANTA_SECONDS, SNOWBALL_SECONDS, REVEAL_LEAD_MS, STARTING_MAX_MS, STARTING_MS, TAP_RACE_SECONDS, TUG_SECONDS, getGame,
   DEFAULT_ROOM_NAME, MAX_ROOMS, ROOM_NAME_MAX, ROOM_PASSWORD_MAX, type RoomListing,
   type GameAction, type GameId, type GameView, type Player, type RoomError, type RoomPhase, type RoomSettings, type RoomState,
-  type RoundResult, type Bet, type BetResult, type Underdog, TEAM_IDS, TEAM_NAMES, isTeamId, type TeamId,
+  type RoundResult, TEAM_IDS, TEAM_NAMES, isTeamId, type TeamId,
 } from '@fgn/shared';
 import { createAdoptionDay } from './games/adoptionDay';
 import { createFrogClimb } from './games/frogClimb';
@@ -30,21 +30,16 @@ interface Room {
   players: Map<string, Player>; // a Map keeps insertion order = join order
   colors: Map<string, string>; // each member's color (from PLAYER_COLORS), different for everyone; freed when they leave
   roster: Map<string, Player>; // EVERYONE who has joined this session, kept after they leave, so a departed player's wins can still crown them
-  watching: Set<string>; // members (a subset of `players`) not in this round: no slot, no Ready, not in the game, but their wins still count. Every spectator is in here; a seat holder who joined mid-round is too, until the round is over
-  spectators: Set<string>; // members with NO SEAT, in line order (a Set keeps insertion order): they only watch, and they are the only ones who bet. The seat count is players - spectators (at most MAX_PLAYERS)
   settings: RoomSettings;
   teams: Map<string, TeamId>; // every member's team (picked at random when they join; they may change it if the host allows)
   loneRound: boolean; // the teams were drawn for a one-against-all round and must be shuffled again afterwards
   loneTurns: Set<string>; // a one-against-all game: who has been the lone player since everyone last had a turn (so the turns go round fairly)
-  bets: Record<string, Bet>; // spectators' bets on who wins the coming round (stakes are locked in when it starts)
   ready: Set<string>;
   phase: RoomPhase;
   name: string; // what the room is called in the list
   passwordHash: string | null; // a salted hash of the room's password, or null for none (the password itself is never kept)
   badGuesses: number[]; // when wrong passwords were tried on this room (to slow down guessing)
   countdownEndsAt: number | null;
-  underdog: Underdog | null; // this round's underdog (decided when the countdown ends), if there is one
-  underdogEndsAt: number | null; // when the underdog announcement ends
   offline: Set<string>; // players whose connection dropped: their seat is held (the server's timer removes them if they do not come back)
   roulette: { gameId: GameId; startsAt: number; endsAt: number } | null; // the Random tile's roulette step: the chosen game and when the spin ends
   teamCountdownEndsAt: number | null; // the team step: the host pressed Start and the countdown is running (they can cancel it)
@@ -153,18 +148,13 @@ export class RoomManager {
       players: new Map([[host.id, host]]),
       colors: new Map([[host.id, PLAYER_COLORS[0]]]), // the host gets the first color
       roster: new Map([[host.id, host]]),
-      watching: new Set(),
-      spectators: new Set(),
       settings: { gameId: null, random: true, teamSwap: false },
       teams: new Map(),
       loneTurns: new Set(),
       loneRound: false,
-      bets: {},
       ready: new Set(),
       phase: 'lobby',
       countdownEndsAt: null,
-      underdog: null,
-      underdogEndsAt: null,
       offline: new Set(),
       roulette: null,
       teamCountdownEndsAt: null,
@@ -190,17 +180,14 @@ export class RoomManager {
   }
 
   /**
-   * Anyone can join (until the room holds MAX_PLAYERS seats + MAX_SPECTATORS spectators). A free seat is taken by the next person to join; with
-   * no free seat they are a spectator (see `spectators`). Nobody can move from spectator to player on their own: a spectator gets a seat only
-   * when one opens up (someone leaves, or gives theirs up: see `promoteSeats`, `setWatching`). Someone arriving mid-round with a free seat
-   * watches the rest of that round (the finish sequence still belongs to the round) and plays from the next. `asSpectator` is a choice
-   * that can only be made HERE, on joining: the newcomer takes no seat and waits in line like anyone else (there is no switching later).
+   * Anyone can join (until the room holds MAX_PLAYERS people). Everyone in a room plays: there are no spectators. A round that is already running cannot be joined (`GAME_IN_PROGRESS`): the
+   * newcomer waits for the lobby (a player who was already in the room comes back through `rejoin`, not through here).
    */
-  join(rawCode: string, player: Player, password?: unknown, asSpectator = false): Result {
+  join(rawCode: string, player: Player, password?: unknown): Result {
     if (this.roomOfPlayer.has(player.id)) return fail('ALREADY_IN_ROOM');
     const room = this.rooms.get(rawCode.trim().toUpperCase()); // codes are case-insensitive
     if (!room) return fail('ROOM_NOT_FOUND');
-    if (room.players.size >= MAX_PLAYERS + MAX_SPECTATORS) return fail('ROOM_FULL');
+    if (room.players.size >= MAX_PLAYERS) return fail('ROOM_FULL');
     if (room.passwordHash) {
       // Whoever is guessing, only so many wrong guesses are allowed against one room in a minute (on top of the per-connection limit in sockets.ts).
       const now = Date.now();
@@ -211,9 +198,7 @@ export class RoomManager {
         return fail('WRONG_PASSWORD');
       }
     }
-    const midRound = room.phase === 'teams' || room.phase === 'roulette' || room.phase === 'underdog' || room.phase === 'starting' || room.phase === 'playing' || room.phase === 'finish';
-    if (asSpectator || this.seatsTaken(room) >= MAX_PLAYERS) { room.spectators.add(player.id); room.watching.add(player.id); } // (they chose to only watch, or no seat is free: a spectator, at the back of the line)
-    else if (midRound) room.watching.add(player.id); // (a seat, but the round is already running: they watch the rest of it and play from the next one)
+    if (room.phase === 'teams' || room.phase === 'roulette' || room.phase === 'starting' || room.phase === 'playing' || room.phase === 'finish') return fail('GAME_IN_PROGRESS');
     room.players.set(player.id, player);
     room.roster.set(player.id, player);
     room.colors.set(player.id, this.freeColor(room)); // everyone starts with a color nobody has; they can change it
@@ -234,8 +219,8 @@ export class RoomManager {
       hasPassword: room.passwordHash !== null,
       hostName: room.players.get(room.hostId)?.name ?? '',
       members: room.players.size,
-      capacity: MAX_PLAYERS + MAX_SPECTATORS,
-      full: room.players.size >= MAX_PLAYERS + MAX_SPECTATORS,
+      capacity: MAX_PLAYERS,
+      full: room.players.size >= MAX_PLAYERS,
       gameName: getGame(room.settings.gameId)?.name ?? null,
       phase: room.phase,
     }));
@@ -248,12 +233,8 @@ export class RoomManager {
     const room = code ? this.rooms.get(code) : undefined;
     if (!code || !room) return null;
 
-    const wasFull = this.seatsTaken(room) >= MAX_PLAYERS; // (a seat only opens for the line if every seat was taken: free seats are for newcomers)
     room.players.delete(playerId);
-    room.watching.delete(playerId);
-    room.spectators.delete(playerId);
     room.ready.delete(playerId);
-    delete room.bets[playerId]; // a leaver's bet is void
     room.colors.delete(playerId); // their color is free for someone else
     // NOTE: their wins (and roster entry) stay, so they can still be named the session winner.
     this.roomOfPlayer.delete(playerId);
@@ -269,10 +250,8 @@ export class RoomManager {
 
     room.offline.delete(playerId);
     room.teams.delete(playerId);
-    if (wasFull) this.promoteSeats(room); // (their seat, if they had one, goes to whoever has waited longest)
-    if (room.underdog?.playerId === playerId) room.underdog = null; // the underdog left: there is nobody to win the bonus
-    // Between the countdown and the start (the underdog announcement, the flash): too few players left means the round is called off.
-    if ((room.phase === 'teams' || room.phase === 'roulette' || room.phase === 'underdog' || room.phase === 'starting') && (this.participants(room).length < this.minPlayers(room) || (this.isTeamGame(room) && !this.teamsFilled(room)))) this.abortRound(room);
+    // Between the countdown and the start (the roulette, the flash): too few players left means the round is called off.
+    if ((room.phase === 'teams' || room.phase === 'roulette' || room.phase === 'starting') && (this.participants(room).length < this.minPlayers(room) || (this.isTeamGame(room) && !this.teamsFilled(room)))) this.abortRound(room);
     // Mid-round (or while the round is being loaded): the leaver forfeits. If too few players remain for the game, call the round off.
     if ((room.phase === 'playing' || room.phase === 'starting') && room.game) {
       room.game.state = room.game.engine.removePlayer(room.game.state, playerId);
@@ -341,49 +320,6 @@ export class RoomManager {
   }
 
   /**
-   * Give up your seat (lobby/countdown only, so a round is never disturbed). You become a spectator at the BACK of the line: you can watch and bet,
-   * and you only get a seat again when one opens up and you are the one who has waited longest. There is no way back on your own: asking to play
-   * (`watching` false) as a spectator is refused. Your points stay yours either way, and spectators still count when the session winner is decided.
-   * Giving up your seat drops your Ready (which may let the others' countdown start). If the room was full, the seat goes to the earliest waiting
-   * spectator; if there was already a free seat, it stays free for the next person to join (it never just comes back to you).
-   */
-  setWatching(playerId: string, watching: boolean): Result {
-    const room = this.roomFor(playerId);
-    if (!room) return fail('NOT_IN_ROOM');
-    if (room.phase !== 'lobby' && room.phase !== 'countdown') return fail('WRONG_PHASE');
-    if (!watching) return room.spectators.has(playerId) ? fail('NO_SEAT') : ok(room); // (a spectator cannot choose to play; a seat holder is playing already)
-    if (room.spectators.has(playerId)) return ok(room); // (already a spectator)
-    const wasFull = this.seatsTaken(room) >= MAX_PLAYERS;
-    room.spectators.add(playerId); // (the back of the line)
-    room.watching.add(playerId);
-    room.ready.delete(playerId);
-    delete room.bets[playerId];
-    if (wasFull) this.promoteSeats(room, playerId); // (with free seats already, nobody was waiting for this one: it is for the next newcomer)
-    this.reconcile(room);
-    return ok(room);
-  }
-
-  /** How many seats are taken: everyone who is not a spectator. */
-  private seatsTaken(room: Room): number {
-    return room.players.size - room.spectators.size;
-  }
-
-  /**
-   * Fill free seats from the front of the line, automatically (the earliest spectator first). `skipId` is someone who has just given up a seat, who
-   * must not get it straight back. A new seat holder is not ready and has no bet (they are a player now); if a round is running they watch the rest of it.
-   */
-  private promoteSeats(room: Room, skipId?: string) {
-    while (this.seatsTaken(room) < MAX_PLAYERS) {
-      const next = [...room.spectators].find((id) => id !== skipId);
-      if (!next) break;
-      room.spectators.delete(next);
-      if (room.phase === 'lobby' || room.phase === 'countdown') room.watching.delete(next); // (between rounds: they play the next one; mid-round: they watch this one out)
-      room.ready.delete(next);
-      delete room.bets[next];
-    }
-  }
-
-  /**
    * Pick your color: one of PLAYER_COLORS that nobody else in the room has. It is your color in every game (colors are not chosen
    * per round any more). Lobby/countdown only, so it never changes under a round that is running.
    */
@@ -422,29 +358,7 @@ export class RoomManager {
   }
 
   /**
-   * A spectator bets on a player to win the coming round, optionally putting up `stake` of their own victory points on top.
-   * Lobby/countdown only. Changing a bet drops your Ready (you ready up again with the bet you want), which may cancel a
-   * countdown. `targetId` null takes the bet back.
-   */
-  setBet(playerId: string, targetId: string | null, stake: number): Result {
-    const room = this.roomFor(playerId);
-    if (!room) return fail('NOT_IN_ROOM');
-    if (!room.spectators.has(playerId)) return fail('NOT_A_SPECTATOR'); // only spectators (people with no seat) bet; seat holders play (or wait for the next round)
-    if (room.phase !== 'lobby' && room.phase !== 'countdown' && room.phase !== 'teams') return fail('WRONG_PHASE');
-    if (targetId === null) {
-      delete room.bets[playerId];
-    } else {
-      if (!this.betTargetOk(room, targetId)) return fail('INVALID_BET'); // must be someone who is playing (in a team game: a team with a player in it)
-      // A stake is whole points, no more than you have, and either nothing (a free bet) or at least MIN_STAKE.
-      if (!Number.isInteger(stake) || stake < 0 || stake > this.points(room, playerId) || (stake > 0 && stake < MIN_STAKE)) return fail('INVALID_BET');
-      room.bets[playerId] = { targetId, stake };
-    }
-    if (room.phase !== 'teams') { room.ready.delete(playerId); this.reconcile(room); } else room.teamCountdownEndsAt = null;
-    return ok(room);
-  }
-
-  /**
-   * A player's connection dropped (a refresh, a bad signal): they are NOT removed. Their seat, color, bets and score are held (the server removes them with `leave` if they have not
+   * A player's connection dropped (a refresh, a bad signal): they are NOT removed. Their seat, color and score are held (the server removes them with `leave` if they have not
    * come back after the grace period). Meanwhile: they are no longer ready (so a countdown they were holding up is cancelled), and in a round their character stands still (their steering
    * and sprint are let go) while the round carries on for everyone else. The host stays host until they actually leave.
    */
@@ -511,7 +425,6 @@ export class RoomManager {
     const room = this.rooms.get(code);
     if (!room || room.phase !== 'countdown' || room.countdownEndsAt !== expectedEndsAt) return null;
     room.countdownEndsAt = null;
-    this.lockStakes(room);
     // The Random tile: the server picks the game now (one that can be played with this many players), and everyone watches the roulette spin onto it.
     if (room.settings.random) {
       const pool = this.randomPool(room);
@@ -530,17 +443,15 @@ export class RoomManager {
   }
 
   /**
-   * The Random tile landed on a TEAM game: the round PAUSES in its own step (phase 'teams') so the players can manage the teams (no Ready step: the HOST starts it). Bets placed before the game was
-   * known were on players, so they are cleared; spectators bet on a team in this step.
+   * The Random tile landed on a TEAM game: the round PAUSES in its own step (phase 'teams') so the players can manage the teams (no Ready step: the HOST starts it).
    */
   private toTeamStep(room: Room) {
     room.phase = 'teams';
-    room.bets = {};
     room.ready.clear();
   }
 
   /**
-   * Host only, in the team step: the teams are set, start the round. Each team needs a player. A simple countdown runs first (the host may cancel it, and any change to the teams or bets
+   * Host only, in the team step: the teams are set, start the round. Each team needs a player. A simple countdown runs first (the host may cancel it, and any change to the teams
    * cancels it too, like a change in the lobby cancels the ready countdown); with no countdown configured (the tests) it starts at once.
    */
   startFromTeams(playerId: string): Result {
@@ -550,7 +461,7 @@ export class RoomManager {
     if (room.phase !== 'teams') return fail('WRONG_PHASE');
     if (!this.teamsFilled(room) || this.participants(room).length < this.minPlayers(room)) return fail('TEAMS_NOT_FILLED');
     if (room.teamCountdownEndsAt !== null) return ok(room); // (already counting down)
-    if (this.countdownMs <= 0) { this.lockStakes(room); this.afterPicking(room); return ok(room); }
+    if (this.countdownMs <= 0) { this.afterPicking(room); return ok(room); }
     room.teamCountdownEndsAt = Date.now() + this.countdownMs;
     return ok(room);
   }
@@ -571,17 +482,8 @@ export class RoomManager {
     if (!room || room.phase !== 'teams' || room.teamCountdownEndsAt !== expectedEndsAt) return null;
     room.teamCountdownEndsAt = null;
     if (!this.teamsFilled(room)) return toState(room); // (a team emptied just now: stay in the step)
-    this.lockStakes(room);
     this.afterPicking(room);
     return toState(room);
-  }
-
-  /** The stakes are locked in (never more than a bettor has; a stake below the minimum is just a free bet). */
-  private lockStakes(room: Room) {
-    for (const [id, bet] of Object.entries(room.bets)) {
-      bet.stake = Math.min(bet.stake, this.points(room, id));
-      if (bet.stake < MIN_STAKE) bet.stake = 0;
-    }
   }
 
   /** The games a Random pick may land on: every game this many players can play. */
@@ -602,24 +504,9 @@ export class RoomManager {
     return toState(room);
   }
 
-  /** The game is known (picked by the host, or by the roulette): is there an underdog? If so, everyone is shown them for a few seconds; then the flash step and the round. */
+  /** The game is known (picked by the host, or by the roulette): the flash step and the round follow. */
   private afterPicking(room: Room) {
-    room.underdog = this.findUnderdog(room);
-    if (room.underdog) {
-      room.phase = 'underdog';
-      room.underdogEndsAt = Date.now() + UNDERDOG_SECONDS * 1000;
-      return;
-    }
     this.beginStarting(room);
-  }
-
-  /** The underdog announcement is over: the flash step begins. Same stale-timer guard as the countdown. */
-  finishUnderdog(code: string, expectedEndsAt: number): RoomState | null {
-    const room = this.rooms.get(code);
-    if (!room || room.phase !== 'underdog' || room.underdogEndsAt !== expectedEndsAt) return null;
-    room.underdogEndsAt = null;
-    this.beginStarting(room);
-    return toState(room);
   }
 
   /**
@@ -656,7 +543,7 @@ export class RoomManager {
     return toState(room);
   }
 
-  /** A phone reports that the round's game is on its screen and drawing smoothly. Anyone in the room may report (spectators build the game too); a report outside the 'starting' step is simply refused. */
+  /** A phone reports that the round's game is on its screen and drawing smoothly. Anyone in the room may report; a report outside the 'starting' step is simply refused. */
   setLoaded(playerId: string): Result {
     const room = this.roomFor(playerId);
     if (!room) return fail('NOT_IN_ROOM');
@@ -690,7 +577,6 @@ export class RoomManager {
   private createRound(room: Room, playStartsAt: number) {
     const engine = this.engines[room.settings.gameId!];
     room.countdownEndsAt = null;
-    room.underdogEndsAt = null;
     if (this.isLoneGame(room)) this.pickLone(room);
     room.roundSeq++;
     room.game = { engine, state: engine.init(this.participants(room), playStartsAt, { teams: Object.fromEntries(room.teams) }), lastTickAt: playStartsAt, playStartsAt };
@@ -717,7 +603,6 @@ export class RoomManager {
   gameAction(playerId: string, action: GameAction): Outcome | null {
     const room = this.roomFor(playerId);
     if (!room || room.phase !== 'playing' || !room.game) return null;
-    if (room.watching.has(playerId)) return null; // watchers can't act, whatever they send
     const now = Date.now();
     if (now < room.game.playStartsAt) return null; // the start countdown is still running: no one can act yet
     room.game.state = room.game.engine.reduce(room.game.state, playerId, action, now);
@@ -788,7 +673,7 @@ export class RoomManager {
     const room = this.roomFor(playerId);
     if (!room) return fail('NOT_IN_ROOM');
     if (room.hostId !== playerId) return fail('NOT_HOST');
-    if (room.phase === 'playing' || room.phase === 'teams' || room.phase === 'roulette' || room.phase === 'underdog' || room.phase === 'starting') {
+    if (room.phase === 'playing' || room.phase === 'teams' || room.phase === 'roulette' || room.phase === 'starting') {
       this.abortRound(room);
       return ok(room);
     }
@@ -829,26 +714,11 @@ export class RoomManager {
     const { engine, state } = room.game!;
     const scores = engine.scores(state);
     if (this.isTeamGame(room)) return this.endTeamRound(room, scores);
-    let winnerId = engine.getWinner(state);
-    // A draw: nobody won... unless the underdog is among the players tied for first, in which case the underdog wins it.
-    let byDraw = false;
-    if (winnerId === null && room.underdog && room.players.has(room.underdog.playerId)) {
-      const top = Math.max(...Object.values(scores));
-      const tied = Object.keys(scores).filter((id) => scores[id] === top);
-      if (tied.length >= 2 && tied.includes(room.underdog.playerId)) { winnerId = room.underdog.playerId; byDraw = true; }
-    }
+    const winnerId = engine.getWinner(state);
     room.roundsPlayed++; // every round counts, draws included (nobody is forced to replay: the players can just pick the game again)
     if (winnerId) room.wins[winnerId] = (room.wins[winnerId] ?? 0) + 1;
-    // The underdog collects their bonus whenever they win (outright or by the draw), on top of the usual point.
-    let underdog: RoundResult['underdog'] = null;
-    if (winnerId && room.underdog && winnerId === room.underdog.playerId) {
-      room.wins[winnerId] += room.underdog.bonus;
-      underdog = { ...room.underdog, byDraw };
-    }
     const winner = winnerId ? (room.players.get(winnerId) ?? null) : null;
-    const bets = this.settleBets(room, winnerId);
-    room.underdog = null;
-    room.result = { winnerId, winner, scores, team: null, bets, winningBettors: bets.filter((b) => b.delta > 0).map((b) => ({ bettorId: b.bettorId, delta: b.delta })), underdog };
+    room.result = { winnerId, winner, scores, team: null };
     // The result is decided NOW, but players first get the short winner sequence over the frozen game
     // (input is ignored in this phase). `game` stays so phones can keep drawing the final moment; the summary comes next.
     room.phase = 'finish';
@@ -862,7 +732,7 @@ export class RoomManager {
 
   /**
    * The end of a TEAM game's round (GAME_RULES.md #17): each team's total is the sum of its players' scores; the higher total wins (equal = a draw), and EVERY member of the
-   * winning team gets a victory point. There is no underdog; bets were on a team. One database record is made for each winning member.
+   * winning team gets a victory point. One record is made for each winning member.
    */
   private endTeamRound(room: Room, scores: Record<string, number>): Outcome {
     const members = this.teamMembers(room);
@@ -874,12 +744,7 @@ export class RoomManager {
     room.roundsPlayed++;
     const winners = winnerTeam ? members[winnerTeam] : [];
     for (const id of winners) room.wins[id] = (room.wins[id] ?? 0) + 1;
-    const bets = this.settleBets(room, winnerTeam, true);
-    room.underdog = null;
-    room.result = {
-      winnerId: null, winner: null, scores, team: { winner: winnerTeam, totals, members, names: { ...(getGame(room.settings.gameId)?.teamNames ?? TEAM_NAMES) } }, bets,
-      winningBettors: bets.filter((b) => b.delta > 0).map((b) => ({ bettorId: b.bettorId, delta: b.delta })), underdog: null,
-    };
+    room.result = { winnerId: null, winner: null, scores, team: { winner: winnerTeam, totals, members, names: { ...(getGame(room.settings.gameId)?.teamNames ?? TEAM_NAMES) } } };
     room.phase = 'finish';
     room.finishEndsAt = Date.now() + this.finishMsFor(room);
     room.resultsEndsAt = null;
@@ -924,15 +789,11 @@ export class RoomManager {
       room.teams.clear();
       for (const id of room.players.keys()) this.assignTeam(room, id);
     }
-    for (const id of [...room.watching]) if (!room.spectators.has(id)) room.watching.delete(id); // (a seat holder who sat this round out, or got a seat during it, plays the next)
     room.game = null;
     room.result = null;
     room.finishEndsAt = null;
     room.resultsEndsAt = null;
     room.countdownEndsAt = null;
-    room.bets = {}; // bets are for one round only
-    room.underdog = null;
-    room.underdogEndsAt = null;
     this.clearStarting(room);
     room.revealAt = null;
     room.roulette = null;
@@ -946,7 +807,6 @@ export class RoomManager {
     return this.finishMsOverride ?? (getGame(room.settings.gameId)?.finishSeconds ?? FINISH_SECONDS) * 1000;
   }
 
-  /** Who plays the next round: everyone who isn't watching. */
   /** A new member gets a random team, but the smaller one if the teams are uneven (the first members are shared out evenly; after that people may swap, if the host allows). */
   private assignTeam(room: Room, playerId: string) {
     const count = (t: TeamId) => this.participants(room).filter((id) => id !== playerId && room.teams.get(id) === t).length;
@@ -997,62 +857,7 @@ export class RoomManager {
   }
 
   private participants(room: Room): string[] {
-    return [...room.players.keys()].filter((id) => !room.watching.has(id));
-  }
-
-  /** Victory points (rounds won this session, plus bet winnings) a member has right now. */
-  private points(room: Room, id: string): number {
-    return room.wins[id] ?? 0;
-  }
-
-  /**
-   * Pays out the round's bets and clears them. A free bet (no stake) wins 1 point and can't lose any; a staked bet wins exactly its
-   * stake, or loses exactly its stake. A draw (nobody won) counts as a loss for every bet: that is just part of the risk. The one
-   * way a bet is void (nothing changes) is when the player it was on has left the room. Spectators who left are skipped.
-   */
-  private settleBets(room: Room, winnerId: string | null, teamGame = false): BetResult[] {
-    const results: BetResult[] = [];
-    for (const [bettorId, bet] of Object.entries(room.bets)) {
-      if (!room.players.has(bettorId)) continue;
-      const void_ = teamGame ? !isTeamId(bet.targetId) : !room.players.has(bet.targetId);
-      const delta = void_ ? 0 : bet.targetId === winnerId ? Math.max(1, bet.stake) : 0 - bet.stake;
-      if (delta !== 0) room.wins[bettorId] = Math.max(0, this.points(room, bettorId) + delta);
-      results.push({ bettorId, targetId: bet.targetId, stake: bet.stake, delta });
-    }
-    room.bets = {};
-    return results;
-  }
-
-  /**
-   * Is there an underdog for the round about to start? Only with at least UNDERDOG_MIN_PLAYERS players, and only when exactly one
-   * of them has no bets on them while every other player has at least one (any bet counts, free ones too). The bonus they can
-   * win is 1 point per person who bet (all of those bets are against them), and it is fixed now, whoever leaves later.
-   */
-  private findUnderdog(room: Room): Underdog | null {
-    if (this.isTeamGame(room)) return null; // (no underdog in team games: bets are on teams)
-    const players = this.participants(room);
-    if (players.length < UNDERDOG_MIN_PLAYERS) return null;
-    const backers = (id: string) => Object.entries(room.bets).filter(([bettor, bet]) => bet.targetId === id && room.players.has(bettor)).length;
-    const unbacked = players.filter((id) => backers(id) === 0);
-    if (unbacked.length !== 1) return null;
-    const bonus = Object.values(room.bets).length;
-    return bonus > 0 ? { playerId: unbacked[0], bonus } : null;
-  }
-
-  /** Drops bets that can no longer stand: the bettor is no longer a spectator, or their player stopped playing / left. Their Ready goes too (they must choose again). */
-  /** Can this be bet on right now? A player who is playing, or, in a team game, a team that has a player in it. */
-  private betTargetOk(room: Room, targetId: string): boolean {
-    if (this.isLoneGame(room) && !this.loneDrawn(room)) return isTeamId(targetId) && this.participants(room).length >= 2; // (the sides are drawn at the start)
-    if (this.isTeamGame(room)) return isTeamId(targetId) && this.teamMembers(room)[targetId].length > 0;
-    return this.participants(room).includes(targetId);
-  }
-
-  private cleanBets(room: Room) {
-    for (const [bettorId, bet] of Object.entries(room.bets)) {
-      if (room.spectators.has(bettorId) && this.betTargetOk(room, bet.targetId)) continue;
-      delete room.bets[bettorId];
-      room.ready.delete(bettorId);
-    }
+    return [...room.players.keys()]; // (everyone in the room plays)
   }
 
   private minPlayers(room: Room): number {
@@ -1061,15 +866,13 @@ export class RoomManager {
 
   /**
    * The one place that decides whether a countdown should be running:
-   * a game is chosen, enough players take part, and EVERY participant is ready
-   * (spectators of a tie-breaker don't need to be).
+   * a game is chosen, enough players take part, and EVERY player is ready.
    */
   private reconcile(room: Room) {
-    if (room.phase === 'lobby' || room.phase === 'countdown') this.cleanBets(room);
     const game = getGame(room.settings.gameId);
     const ids = this.participants(room);
     const randomOk = room.settings.random && ids.length >= Math.min(...ACTIVE_GAMES.filter((g) => !getGame(g.id)?.teams).map((g) => g.minPlayers)); // (the Random tile: any game that fits will do)
-    // EVERYONE has to be ready: the players, and the spectators too (they are choosing their bets).
+    // EVERYONE has to be ready.
     const everyoneReady = [...room.players.keys()].every((id) => room.ready.has(id));
     const canStart = (randomOk || (Boolean(game) && ids.length >= game!.minPlayers && (!game!.teams || this.teamsFilled(room)))) && everyoneReady; // (a team game also needs a player on each team)
 
@@ -1106,12 +909,7 @@ function toState(room: Room): RoomState {
     hasPassword: room.passwordHash !== null,
     hostId: room.hostId,
     players: [...room.players.values()],
-    watchingIds: [...room.watching],
     colors: Object.fromEntries(room.colors),
-    spectatorOnlyIds: [...room.spectators], // (in line order: the first gets the next free seat)
-    bets: { ...room.bets }, // (everyone's, for the server's own use: `personalize` cuts it down to the recipient's before it is sent)
-    underdog: room.underdog,
-    underdogEndsAt: room.underdogEndsAt,
     offlineIds: [...room.offline],
     roulette: room.roulette,
     teamCountdownEndsAt: room.teamCountdownEndsAt,
@@ -1136,16 +934,11 @@ function toState(room: Room): RoomState {
 }
 
 /**
- * Bets are private. The room state is built with everyone's bets in it, and this cuts it down to what ONE person may see before
- * it is sent: their own bet, and their own bet's result. (The winning bettors and the underdog are public by design.)
+ * The privacy hook: every phone gets its OWN copy of the room state, cut down to what that player may see. Today the room state holds nothing private, so this returns it as it is; it stays so
+ * everything that is broadcast already goes through one place (the main game's hands and recipes will be cut here).
  */
-export function personalize(state: RoomState, playerId: string): RoomState {
-  const mine = state.bets[playerId];
-  return {
-    ...state,
-    bets: mine ? { [playerId]: mine } : {},
-    result: state.result ? { ...state.result, bets: state.result.bets.filter((b) => b.bettorId === playerId) } : null,
-  };
+export function personalize(state: RoomState, _playerId: string): RoomState {
+  return state;
 }
 
 

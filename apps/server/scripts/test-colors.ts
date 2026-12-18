@@ -2,7 +2,7 @@
  * Player colors (room manager only, no sockets):  npm run test:colors -w @fgn/server
  * Everyone in a room has their own color from the 16 in PLAYER_COLORS; they can change it to one nobody else has.
  */
-import { MAX_PLAYERS, MAX_SPECTATORS, PLAYER_COLORS, type Player } from '@fgn/shared';
+import { MAX_PLAYERS, PLAYER_COLORS, type Player } from '@fgn/shared';
 import { RoomManager } from '../src/rooms';
 
 let failures = 0;
@@ -18,7 +18,7 @@ for (const id of ['B', 'C']) rooms.join(code, player(id));
 const colors = () => rooms.stateOf(code)!.colors;
 
 check('there are 16 colors to pick from, all different', PLAYER_COLORS.length === 16 && new Set(PLAYER_COLORS).size === 16);
-check('a room never holds more people than there are colors', MAX_PLAYERS + MAX_SPECTATORS === PLAYER_COLORS.length);
+check('a room never holds more people than there are colors', MAX_PLAYERS <= PLAYER_COLORS.length);
 check('each member starts with a color: the first free one, in order', colors().A === PLAYER_COLORS[0] && colors().B === PLAYER_COLORS[1] && colors().C === PLAYER_COLORS[2]);
 check('everyone in the room is told every color (it is in the room state)', Object.keys(colors()).length === 3);
 
@@ -41,13 +41,13 @@ rooms.finishCountdown(code, state.countdownEndsAt!);
 check('colors cannot be changed once a round has started', errorOf(rooms.setColor('A', PLAYER_COLORS[15])) === 'WRONG_PHASE');
 check('and they are unchanged by the round', colors().A === PLAYER_COLORS[0] && colors().B === PLAYER_COLORS[10]);
 
-// a full room of 16
+// a full room (MAX_PLAYERS people)
 const full = new RoomManager();
 const f = full.create(player('p0'));
 if (!f.ok) throw new Error('create failed');
-for (let i = 1; i < 16; i++) full.join(f.room.code, player(`p${i}`));
+for (let i = 1; i < MAX_PLAYERS; i++) full.join(f.room.code, player(`p${i}`));
 const all = Object.values(full.stateOf(f.room.code)!.colors);
-check('a full room of 16 has 16 different colors', all.length === 16 && new Set(all).size === 16);
+check('a full room has a different color for everyone', all.length === MAX_PLAYERS && new Set(all).size === MAX_PLAYERS);
 
 console.log(failures === 0 ? '\nAll color checks passed.' : `\n${failures} check(s) FAILED.`);
 process.exit(failures === 0 ? 0 : 1);

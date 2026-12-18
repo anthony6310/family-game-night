@@ -69,14 +69,6 @@ export function ResultsScreen({ room, selfId, error, serverNow, onSkip }: Props)
         ))}
       </ul>
 
-      {/* Your own bet's result, if you had one (bets are private: nobody sees anybody else's). */}
-      {result.bets.filter((b) => b.bettorId === selfId).map((b) => (
-        <p key={b.bettorId} className="my-bet-result">
-          Your bet on {TEAM_IDS.includes(b.targetId as never) ? (room.result?.team?.names ?? TEAM_NAMES)[b.targetId as keyof typeof TEAM_NAMES] : (byId.get(b.targetId)?.name ?? 'a player who left')}:{' '}
-          <strong>{b.delta > 0 ? <>+{b.delta} <Icon name="trophy" /> (won)</> : b.delta < 0 ? <>{b.delta} <Icon name="trophy" /> (lost)</> : 'no change (void)'}</strong>
-        </p>
-      ))}
-
       <p className="muted">Next up in {secondsLeft}…</p>
       {room.hostId === selfId && <button className="link" onClick={onSkip}>Skip</button>}
       {error && <p className="error">{error}</p>}

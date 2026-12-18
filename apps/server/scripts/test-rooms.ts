@@ -98,7 +98,7 @@ try {
   }
   const ninth = await guest('Ninth'); sockets.push(ninth);
   const full = await join(ninth, code);
-  check('9th person is let in, but as a watcher (all 8 playing slots are taken)', full.ok && full.data.room.watchingIds.includes(full.data.playerId) && full.data.room.watchingIds.length === 1);
+  check('a 9th person is refused: the room holds 8', !full.ok && full.error === 'ROOM_FULL');
 
   // ---- host reassignment ----
   await new Promise((r) => setTimeout(r, 150)); // let the 9th person's join broadcast arrive first, so we catch the NEXT state
@@ -106,7 +106,7 @@ try {
   bob.on('room:state', (state) => { after = state; }); // (the host's connection dropping is first shown as "reconnecting", then, with no grace period here, they are gone: take the last state)
   host.close(); // the host disconnects
   await new Promise((r) => setTimeout(r, 300));
-  check('host leaving promotes the longest-present player', bobJoin.ok && after?.hostId === bobJoin.data.playerId && after.players.length === 8); // 7 players + the watcher
+  check('host leaving promotes the longest-present player', bobJoin.ok && after?.hostId === bobJoin.data.playerId && after.players.length === 7); // 8 players minus the host
 
   // ---- cleanup of empty rooms ----
   const solo = await guest('Solo'); sockets.push(solo);

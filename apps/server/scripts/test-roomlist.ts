@@ -4,7 +4,7 @@
  */
 import type { AddressInfo } from 'node:net';
 import { io, type Socket } from 'socket.io-client';
-import { DEFAULT_ROOM_NAME, MAX_PLAYERS, MAX_ROOMS, MAX_SPECTATORS, ROOM_NAME_MAX, ROOM_PASSWORD_MAX, type Ack, type ClientToServerEvents, type JoinResult, type Player, type RoomListing, type ServerToClientEvents } from '@fgn/shared';
+import { DEFAULT_ROOM_NAME, MAX_PLAYERS, MAX_ROOMS, ROOM_NAME_MAX, ROOM_PASSWORD_MAX, type Ack, type ClientToServerEvents, type JoinResult, type Player, type RoomListing, type ServerToClientEvents } from '@fgn/shared';
 import { cleanName, RoomManager } from '../src/rooms';
 import { createGameServer } from '../src/server';
 
@@ -60,10 +60,10 @@ check('the default room name is "Game Room"', DEFAULT_ROOM_NAME === 'Game Room')
   const list = rooms.list();
   check('the list has every room, with only public information', list.length === 2 && list.every((r) => Object.keys(r).sort().join() === ['capacity', 'code', 'full', 'gameName', 'hasPassword', 'hostName', 'members', 'name', 'phase'].sort().join()));
   const first = list.find((r) => r.code === a)!;
-  check('...a locked room shows a lock, its host and its member count', first.name === 'First' && first.hasPassword && first.hostName === 'hostA' && first.members === 1 && first.capacity === MAX_PLAYERS + MAX_SPECTATORS && !first.full);
+  check('...a locked room shows a lock, its host and its member count', first.name === 'First' && first.hasPassword && first.hostName === 'hostA' && first.members === 1 && first.capacity === MAX_PLAYERS && !first.full);
   check('...and the game the host picked', list.find((r) => r.code === b)!.gameName === 'Fishing');
   // fill room B up: it moves to the end of the list
-  for (let i = 0; i < MAX_PLAYERS + MAX_SPECTATORS - 1; i++) rooms.join(b, player(`m${i}`));
+  for (let i = 0; i < MAX_PLAYERS - 1; i++) rooms.join(b, player(`m${i}`));
   const after = rooms.list();
   check('a full room is marked full and listed after the open ones', after[after.length - 1].code === b && after[after.length - 1].full && err(rooms.join(b, player('one-too-many'))) === 'ROOM_FULL');
   rooms.close('hostA');

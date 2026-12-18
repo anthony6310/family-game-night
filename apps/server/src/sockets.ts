@@ -43,7 +43,6 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
   const roundTimers = new Map<string, ScheduledTimer>();
   const finishTimers = new Map<string, ScheduledTimer>();
   const resultsTimers = new Map<string, ScheduledTimer>();
-  const underdogTimers = new Map<string, ScheduledTimer>();
   const startingTimers = new Map<string, ScheduledTimer>();
   const startingDeadlineTimers = new Map<string, ScheduledTimer>(); // the safety net of the loading step (STARTING_MAX_MS)
   const rouletteTimers = new Map<string, ScheduledTimer>();
@@ -87,15 +86,11 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
     });
     syncTimer(rouletteTimers, state.code, state.phase === 'roulette' ? (state.roulette?.endsAt ?? null) : null, (endsAt) => {
       const started = rooms.finishRoulette(state.code, endsAt);
-      if (started) publish(started); // the roulette has landed on a game: on to the underdog announcement or the flash step
+      if (started) publish(started); // the roulette has landed on a game: on to the flash step
     });
     syncTimer(teamStartTimers, state.code, state.phase === 'teams' ? state.teamCountdownEndsAt : null, (endsAt) => {
       const started = rooms.finishTeamCountdown(state.code, endsAt);
       if (started) publish(started); // the team step's countdown ended: the round begins
-    });
-    syncTimer(underdogTimers, state.code, state.phase === 'underdog' ? state.underdogEndsAt : null, (endsAt) => {
-      const started = rooms.finishUnderdog(state.code, endsAt);
-      if (started) publish(started); // the underdog announcement is over: the flash step begins (or the round, with no flash step)
     });
     syncTimer(startingTimers, state.code, state.phase === 'starting' ? state.startingEndsAt : null, (endsAt) => {
       const started = rooms.finishStarting(state.code, endsAt);
@@ -120,7 +115,7 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
   }
 
   function clearTimers(code: string) {
-    for (const timers of [countdownTimers, rouletteTimers, teamStartTimers, underdogTimers, startingTimers, startingDeadlineTimers, roundTimers, finishTimers, resultsTimers]) syncTimer(timers, code, null, () => {});
+    for (const timers of [countdownTimers, rouletteTimers, teamStartTimers, startingTimers, startingDeadlineTimers, roundTimers, finishTimers, resultsTimers]) syncTimer(timers, code, null, () => {});
   }
 
   function publishOutcome({ room, round, rounds, session }: Outcome) {
@@ -247,7 +242,7 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
       const request: Partial<JoinRequest> = typeof target === 'string' ? { code: target } : target && typeof target === 'object' ? target : {};
       if (rooms.seatCode(player.id) === String(request.code ?? '').trim().toUpperCase()) return takeSeatBack(ack); // (joining the room you already hold a seat in, from a new tab or after a refresh, is just taking the seat back: no password, no error)
       if (wrongPasswords.blocked(address)) return ack({ ok: false, error: 'TOO_MANY_ATTEMPTS' }); // (checked before the password is even looked at)
-      const result = rooms.join(String(request.code ?? ''), player, request.password, request.asSpectator === true);
+      const result = rooms.join(String(request.code ?? ''), player, request.password);
       if (!result.ok && result.error === 'WRONG_PASSWORD') wrongPasswords.record(address);
       enter(result, ack);
     });
@@ -258,7 +253,6 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
       listRequests.record(address);
       ack({ ok: true, data: rooms.list() });
     });
-    socket.on('player:watching', (watching, ack) => command(rooms.setWatching(player.id, watching === true), ack));
     socket.on('room:leave', leave);
     socket.on('session:end', (ack) => command(rooms.endSession(player.id), ack));
     socket.on('room:settings', (settings, ack) => {
@@ -273,7 +267,6 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
       if (result.ok) { const me = result.room.players.find((p) => p.id === player.id); if (me) socket.data.player = me; } // (later joins from this connection use the new name and picture)
       command(result, ack);
     });
-    socket.on('player:bet', (target, stake, ack) => command(rooms.setBet(player.id, typeof target === 'string' ? target : null, Number(stake)), ack));
     socket.on('player:ready', (ready, ack) => command(rooms.setReady(player.id, ready === true), ack));
     socket.on('player:loaded', (ack) => command(rooms.setLoaded(player.id), ack));
     socket.on('clock:ping', (ack) => { if (typeof ack === 'function') ack(Date.now()); }); // (clock sync: answered at once, nothing else; see the web client's clockSync.ts)

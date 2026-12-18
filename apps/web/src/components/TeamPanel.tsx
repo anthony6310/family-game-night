@@ -5,8 +5,6 @@ interface Props {
   room: RoomState;
   selfId: string | null;
   isHost: boolean;
-  /** Players who are watching are not on a team (they bet on one instead). */
-  watchingIds: string[];
   onPick: (team: TeamId) => void;
   onSwap: (allowed: boolean) => void;
   /** Leave out the panel's own heading (inside a sheet that already says Teams). */
@@ -17,12 +15,11 @@ interface Props {
  * The TEAM step of the lobby, shown before the ready step when the picked game is a team game (GAME_RULES.md #17): the two teams side by side with who is on each, a button to join a team
  * (while the host allows swapping), and for the HOST a switch for team swapping.
  */
-export function TeamPanel({ room, selfId, isHost, watchingIds, onPick, onSwap, hideTitle = false }: Props) {
+export function TeamPanel({ room, selfId, isHost, onPick, onSwap, hideTitle = false }: Props) {
   const byId = new Map<string, Player>(room.players.map((p) => [p.id, p]));
-  const playing = room.players.filter((p) => !watchingIds.includes(p.id));
-  const members = (team: TeamId) => playing.filter((p) => room.teams[p.id] === team);
+  const members = (team: TeamId) => room.players.filter((p) => room.teams[p.id] === team);
   const mine = selfId ? room.teams[selfId] : undefined;
-  const canPick = room.settings.teamSwap && selfId !== null && !watchingIds.includes(selfId);
+  const canPick = room.settings.teamSwap && selfId !== null;
   const filled = TEAM_IDS.every((t) => members(t).length > 0);
   return (
     <section className="team-panel" aria-label="Teams">

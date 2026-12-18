@@ -18,34 +18,34 @@ How a room works from joining to leaving: the server's state machine, its timers
 ## Two ideas that explain most of it
 
 1. **`RoomManager` only records when things end; it never sets a timer.** Each phase has an `...EndsAt` field in the room. `sockets.ts` keeps one timer per phase per room with `syncTimer(timers, code, endsAt, onFire)`: it reschedules only if the target time changed and the callback is passed the `endsAt` it was made for. Every `finish...(code, expectedEndsAt)` method in `RoomManager` ignores a call whose `expectedEndsAt` no longer matches (a **stale-timer guard**), so cancelled or restarted steps cannot fire late. Anything new that is timed must keep this guard.
-2. **The room state is broadcast whole and mirrored by phones.** After every change `publish(state)` sends `room:state` to each member through `personalize(state, playerId)` (which currently cuts out other people's bets), then re-syncs the timers for the phase. Phones render purely from `RoomState`; they hold no game logic. Live game frames are separate: the tick loop (25 ms) emits volatile `game:view` snapshots (every 2nd tick) for games with `tick`; other games stream after actions (batched at 100 ms).
+2. **The room state is broadcast whole and mirrored by phones.** After every change `publish(state)` sends `room:state` to each member through `personalize(state, playerId)` (the privacy hook: today the room state holds nothing private so it returns it unchanged, but every broadcast goes through it), then re-syncs the timers for the phase. Phones render purely from `RoomState`; they hold no game logic. Live game frames are separate: the tick loop (25 ms) emits volatile `game:view` snapshots (every 2nd tick) for games with `tick`; other games stream after actions (batched at 100 ms).
 
 ## Phases
 
-`RoomPhase`: `lobby`, `countdown`, `roulette`, `teams`, `underdog`, `starting`, `playing`, `finish`, `results`, `session-over`.
+`RoomPhase`: `lobby`, `countdown`, `roulette`, `teams`, `starting`, `playing`, `finish`, `results`, `session-over`.
 
 ```
 lobby --(everyone ready, game or Random set)--> countdown (3 s)
 countdown --> roulette (Random only, 9 s) --> [teams, host-run, only if Random landed on a team game]
-          --> underdog (5 s, only if there is one) --> starting (loading, 3.5 s to 20 s)
+          --> starting (loading, 3.5 s to 20 s)
           --> playing --> finish (winner moment) --> results (4 s) --> lobby
 lobby --(host: End session)--> session-over --(host: Start new / Close)--> lobby / closed
 ```
 
 - `reconcile(room)` is the single place deciding whether a countdown should run (a game or Random is set, enough players, everyone ready, teams filled). Changing the game, a team or a bet drops Ready and cancels a countdown.
-- `finishCountdown` locks bets, and if Random is set picks a game that fits the player count (never a team or archived one) and enters `roulette`; otherwise `afterPicking`.
+- `finishCountdown`: if Random is set picks a game that fits the player count (never a team or archived one) and enters `roulette`; otherwise `afterPicking`.
 - `beginStarting` creates the round (provisional clock) and `beginPlay` sets the real clock; details in `mini-game-pipeline.md`.
-- `endRound` / `endTeamRound` decide the result, increment `wins`, settle bets, and enter `finish`; `finishFinish` -> `results`; `finishResults` -> `advanceAfterResults` -> `toLobby`.
+- `endRound` / `endTeamRound` decide the result, increment `wins`, and enter `finish`; `finishFinish` -> `results`; `finishResults` -> `advanceAfterResults` -> `toLobby`.
 - `toLobby` resets per-round state; Random stays selected and rolls again.
 - Host actions: pick game and settings, `returnToLobby` (abort a round or skip results), `endSession`, `reset` (new session in the same room), `close`.
 - A leaver: removed from the room; before the round starts too few players calls the round off (`abortRound`); mid-round the engine's `removePlayer` runs and too few players aborts. The host role passes to whoever joined earliest.
 
 ## People in a room (today)
 
-- **Seats and spectators:** up to 8 seats (`MAX_PLAYERS`) plus 8 spectator places (`MAX_SPECTATORS`); anyone beyond the seats, or who chooses it when joining, is a spectator in a line and gets a seat when one opens. Someone joining mid-round with a free seat watches the round out. Only spectators bet. *Planned change: spectators, betting and the underdog are removed in MVP 2 of the main game migration.*
+- **Everyone plays.** A room holds `MAX_PLAYERS` (8) people and every one of them is a player: there are no spectators, no betting and no underdog (removed in MVP 2 of the main game migration). A room that is in the middle of a round (`teams`, `roulette`, `starting`, `playing`, `finish`) cannot be joined (`GAME_IN_PROGRESS`); joining in the lobby, countdown, results and session-over steps is fine. A player who was already in comes back with `room:rejoin`, which is not a join. The room list shows these rooms as "Playing now" with Join disabled.
 - **Colors:** each member has a unique color from `PLAYER_COLORS` (16), the first free one on joining, changeable in the lobby (`setColor`); the same color in every game.
 - **Teams:** every member gets a team on joining (balanced, random); swappable only when the host turns `teamSwap` on.
-- **Score:** `wins` per player id for the session (rounds won; also the currency for bets). The session winner is whoever has most; `roster` keeps people who left so their wins still count.
+- **Score:** `wins` per player id for the session (rounds won). The session winner is whoever has most; `roster` keeps people who left so their wins still count.
 - **Joining:** the room list (`rooms:list`, `RoomListing`), optional password (hashed in `passwords.ts`, wrong guesses rate limited), `MAX_ROOMS` 200. Creating and joining are rate limited per network address (`limits.ts`, `AttemptLimiter`).
 
 ## Staying the same player (reconnect)
@@ -65,7 +65,7 @@ There are no accounts and no database. A player is a **name**, a **preset avatar
 
 ## The lobby hub (client)
 
-`LobbyHub` (rule 19) has one job, getting everyone to Ready: room title, `PlayersStrip`, `GameHero`, chips, status line, a Ready button, a bottom bar opening sheets (Game for the host, Team, Me, Scores) and a Room sheet (settings icon). Host-only controls are not shown to others. `LobbyPage` decides which screen the current phase shows (roulette, team step, underdog, loading page over the game, results, session over, else the hub).
+`LobbyHub` (rule 19) has one job, getting everyone to Ready: room title, `PlayersStrip`, `GameHero`, chips, status line, a Ready button, a bottom bar opening sheets (Game for the host, Team, Me, Scores) and a Room sheet (settings icon). Host-only controls are not shown to others. `LobbyPage` decides which screen the current phase shows (roulette, team step, loading page over the game, results, session over, else the hub).
 
 ## Traps
 

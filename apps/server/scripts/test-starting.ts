@@ -65,33 +65,12 @@ check('config: the starting step lasts 3.5 s, and the flash (0.6 s in + 1.4 s ou
   check('one of three leaves during the flash step: the step goes on, without them in the game', s.phase === 'starting' && !('c' in (s.game as { taps: Record<string, number> }).taps) && 'a' in (s.game as { taps: Record<string, number> }).taps);
 }
 
-// ---- someone joining during the flash step watches ----
+// ---- nobody can join during the flash step ----
 {
   const { rooms, code, countdownEndsAt } = ready({ countdownMs: 0, startingMs: 250 });
   rooms.finishCountdown(code, countdownEndsAt);
   const joined = rooms.join(code, player('late'));
-  check('someone who joins during the flash step starts out watching', joined.ok && joined.room.watchingIds.includes('late'));
-}
-
-// ---- with an underdog: countdown -> underdog -> starting -> playing ----
-{
-  const rooms = new RoomManager({ countdownMs: 0, startingMs: 250 });
-  const made = rooms.create(player('A'));
-  if (!made.ok) throw new Error('create failed');
-  const code = made.room.code;
-  ['B', 'C', 'S1', 'S2'].forEach((id) => rooms.join(code, player(id)));
-  rooms.setSettings('A', { gameId: 'tap-race' });
-  ['S1', 'S2'].forEach((id) => rooms.setWatching(id, true));
-  rooms.setBet('S1', 'A', 0); rooms.setBet('S2', 'B', 0); // (C has no bets: the underdog)
-  let last = null as ReturnType<RoomManager['setReady']> | null;
-  for (const id of ['A', 'B', 'C', 'S1', 'S2']) last = rooms.setReady(id, true);
-  const afterCountdown = rooms.finishCountdown(code, (last as { room: { countdownEndsAt: number } }).room.countdownEndsAt)!;
-  check('with an underdog, the countdown leads to the announcement first', afterCountdown.phase === 'underdog');
-  const afterAnnouncement = rooms.finishUnderdog(code, afterCountdown.underdogEndsAt!)!;
-  check('...then the announcement leads to the flash step (not straight to the round)', afterAnnouncement.phase === 'starting' && afterAnnouncement.underdogEndsAt === null);
-  check('...and the underdog is still remembered through it', afterAnnouncement.underdog?.playerId === 'C');
-  ['A', 'B', 'C', 'S1', 'S2'].forEach((id) => rooms.setLoaded(id)); // (spectators load the game too)
-  check('...then the round starts', rooms.finishStarting(code, afterAnnouncement.startingEndsAt!)!.phase === 'playing');
+  check('someone who tries to join during the flash step is refused', !joined.ok && joined.error === 'GAME_IN_PROGRESS');
 }
 
 // ---- the step is also a LOADING step: the round waits for slow phones ----

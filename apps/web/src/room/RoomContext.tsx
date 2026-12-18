@@ -22,14 +22,11 @@ const ERROR_TEXT: Record<RoomError, string> = {
   TOO_MANY_ATTEMPTS: 'Too many tries in a short time. Wait a minute and try again.',
   TOO_MANY_ROOMS: 'Too many rooms right now, or you made rooms too fast. Try again in a bit.',
   ROOM_FULL: 'That room is full.',
-  NO_SEAT: "You're a spectator, and you can't take a seat on your own: you get one automatically when a seat opens up and it's your turn.",
-  NOT_A_SPECTATOR: 'Only spectators (people without a seat) can bet. Seat holders are playing for the win!',
   COLOR_TAKEN: 'Someone else already has that color.',
   INVALID_COLOR: "That isn't one of the colors.",
   INVALID_PROFILE: 'That name or picture is not allowed. Use a name with at least one letter and pick one of the pictures.',
-  INVALID_BET: "That bet isn't allowed (pick a player who is playing; a stake is 0 or at least 2 points, and no more than you have).",
   ALREADY_IN_ROOM: "You're already in a room (maybe in another tab).",
-  GAME_IN_PROGRESS: 'That room is mid-game. Try again in a moment.', // (no longer sent: late joiners just watch)
+  GAME_IN_PROGRESS: 'That room is in the middle of a game. Try again when it is back in the lobby.',
   NOT_IN_ROOM: "You're not in a room.",
   NOT_HOST: 'Only the host can do that.',
   INVALID_SETTING: "That setting isn't allowed.",
@@ -48,11 +45,9 @@ interface RoomContextValue {
   /** Each returns an error message to display, or null on success. */
   createRoom: (options?: CreateRoomOptions) => Promise<string | null>;
   /** Join a room from the list (its id), with its password if it has one. */
-  joinRoom: (code: string, password?: string, asSpectator?: boolean) => Promise<string | null>;
+  joinRoom: (code: string, password?: string) => Promise<string | null>;
   /** The rooms that can be joined right now. */
   listRooms: () => Promise<{ rooms: RoomListing[] } | { error: string }>;
-  /** Switch between playing and watching (between rounds). Points are kept either way. */
-  setWatching: (watching: boolean) => Promise<string | null>;
   /** Pick my color (one nobody else has). It is my color in every game. */
   setColor: (color: string) => Promise<string | null>;
   /** Change my name and/or avatar (a preset id). Lobby only. The browser keeps what the server accepted. */
@@ -63,8 +58,6 @@ interface RoomContextValue {
   startFromTeams: () => Promise<string | null>;
   /** The team step, host only: cancel the start countdown. */
   cancelTeamStart: () => Promise<string | null>;
-  /** Spectators: bet on a player to win (null = take the bet back), with `stake` extra victory points. */
-  placeBet: (targetId: string | null, stake: number) => Promise<string | null>;
   leaveRoom: () => void;
   /** Host, step 1: lock in how many rounds the session lasts (once per session). */
   endSession: () => Promise<string | null>;
@@ -251,7 +244,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     room,
     selfId,
     createRoom: (options) => request((s, ack) => (options ? s.emit('room:create', options, ack) : s.emit('room:create', ack))),
-    joinRoom: (code, password, asSpectator) => request((s, ack) => s.emit('room:join', password || asSpectator ? { code, ...(password ? { password } : {}), ...(asSpectator ? { asSpectator: true } : {}) } : code, ack)),
+    joinRoom: (code, password) => request((s, ack) => s.emit('room:join', password ? { code, password } : code, ack)),
     listRooms: () => new Promise((resolve) => {
       if (replacedRef.current) return resolve({ rooms: [] }); // (a closed tab does not reconnect just to refresh a list)
       const socket = getSocket(); // (the connection is made if there isn't one yet: being logged in is all it takes to see the list)
@@ -263,13 +256,11 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       });
       socket.connect();
     }),
-    setWatching: (watching) => command((s, ack) => s.emit('player:watching', watching, ack)),
     setColor: (color) => command((s, ack) => s.emit('player:color', color, ack)),
     setProfile: (change) => command((s, ack) => s.emit('player:profile', change, ack)),
     setTeam: (team) => command((s, ack) => s.emit('player:team', team, ack)),
     startFromTeams: () => command((s, ack) => s.emit('room:start-teams', ack)),
     cancelTeamStart: () => command((s, ack) => s.emit('room:cancel-start', ack)),
-    placeBet: (targetId, stake) => command((s, ack) => s.emit('player:bet', targetId, stake, ack)),
     endSession: () => command((s, ack) => s.emit('session:end', ack)),
     updateSettings: (change) => command((s, ack) => s.emit('room:settings', change, ack)),
     setReady: (ready) => command((s, ack) => s.emit('player:ready', ready, ack)),

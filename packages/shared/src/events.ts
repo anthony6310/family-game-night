@@ -44,13 +44,11 @@ export const RANDOM_GAME = 'random';
  * 'results'   the round summary screen (moves on by itself after a few seconds)
  * 'roulette'  (only when the host chose the Random tile) the countdown is over and everyone, the host included, watches the game being picked: the carousel spins and slows onto it
  * 'teams'     (only when the Random tile landed on a TEAM game) the round pauses so the players can manage the teams; the host starts it (no Ready step)
- * 'underdog'  (only when there is an underdog) the countdown is over and everyone is shown the underdog for a few seconds
- *             before the round starts
  * 'starting'  the flash step (like a loading screen): the screen flashes and fades to a plain page, and the round begins almost at the end of the
  *             flash (see START_FLASH_* in config.ts). Nobody can play yet.
  * 'session-over' the host ended the session (or the room emptied): the player with the most wins is crowned
  */
-export type RoomPhase = 'lobby' | 'countdown' | 'roulette' | 'teams' | 'underdog' | 'starting' | 'playing' | 'finish' | 'results' | 'session-over';
+export type RoomPhase = 'lobby' | 'countdown' | 'roulette' | 'teams' | 'starting' | 'playing' | 'finish' | 'results' | 'session-over';
 
 /**
  * What a phone may send during a round. The server decides what it actually means.
@@ -65,7 +63,7 @@ export type GameAction =
   | { type: 'pick'; flake: number; at: number } // Snowflake Match: tapped falling flake number `flake`, at `at` on the phone's idea of the server clock
   | { type: 'aim'; yaw: number; pitch: number } // Broadside Battle: where this player's cannon points (the ship's own frame); it keeps working while the wick burns
   | { type: 'fire' } // Broadside Battle: light the wick (the cannon fires 1 second later)
-  | { type: 'look'; yaw: number } // Zoo Adoption: which way the volunteer faces (0 = south, +z), so others and spectators see it
+  | { type: 'look'; yaw: number } // Zoo Adoption: which way the volunteer faces (0 = south, +z), so others see it
   | { type: 'grab'; target: number } // Zoo Adoption: pick up animal number `target` (it must be within reach)
   | { type: 'give' } // Zoo Adoption: hand the animal you carry to the adoptee in front of you, or put it down if nobody is in reach
   | { type: 'climb' } // Frog Climb: hop up the pole
@@ -347,7 +345,7 @@ export interface SnowflakeMatchView {
 
 /** One animal in the shelter: [id, kind (type and color option, see KIND_COUNT in shelter.ts), x, z, heading, mode (0 standing, 1 walking, 2 running off)]. Heading is the direction it moves in: (cos, sin) on (x, z). */
 export type AnimalRow = [number, number, number, number, number, number];
-/** A volunteer in Zoo Adoption. Others and spectators see them through x, z and which way they face. */
+/** A volunteer in Zoo Adoption. Others see them through x, z and which way they face. */
 export interface ShelterPlayerView {
   x: number;
   z: number;
@@ -472,45 +470,13 @@ export interface RoachHuntView {
 
 export type GameView = FrogClimbView | RoachHuntView | PirateBroadsideView | AdoptionDayView | SnowflakeMatchView | MountainGoatView | TapRaceView | SnowballView | PenguinLassoView | FishingView | SantaSackView | TugOfWarView;
 
-/** A spectator's bet on one player to win a round. With no stake it is a free bet worth 1 victory point if it wins. With a stake, the spectator puts up victory points of their own and wins (or loses) exactly that many. */
-export interface Bet {
-  targetId: string; // the player they think will win (in a TEAM game: the team, 'yellow' or 'purple')
-  stake: number; // victory points of their own put up (0 = the free bet that wins 1 point and can't lose any). Never more than they have.
-}
-
-/** How one bet turned out. `delta` is the change to the bettor's victory points: for a win +1 (free bet) or +stake (a staked bet), for a loss -stake (a draw counts as a loss), 0 if the bet was void (the player left, or the round was called off). */
-export interface BetResult {
-  bettorId: string;
-  targetId: string;
-  stake: number;
-  delta: number;
-}
-
-/**
- * The underdog of a round: the one player nobody bet on while every other player had a bet (only with 3+ players). If they win
- * the round, or are among the players tied for first in a draw, they win it and also collect `bonus` (1 point per person who bet
- * against them) on top of the usual 1 point. The bonus is not taken from anybody.
- */
-export interface Underdog {
-  playerId: string;
-  bonus: number;
-}
-
-/** Outcome of a finished round. `winnerId` is null when nobody won (a draw that doesn't include an underdog). */
+/** Outcome of a finished round. `winnerId` is null when nobody won (a draw). */
 export interface RoundResult {
   winnerId: string | null;
   winner: Player | null; // snapshot, so the screen still works if the winner leaves
   scores: Record<string, number>; // playerId -> that round's score (taps)
-  /**
-   * PRIVATE: only your own bet's result is ever sent to you (nobody sees who bet on whom). Empty if you didn't bet.
-   */
-  bets: BetResult[];
   /** Team games only (otherwise null): which team won (null = a draw), each team's total, and who was on each team. Every member of the winning team won (`winnerId` / `winner` stay null). */
   team: { winner: TeamId | null; totals: Record<TeamId, number>; members: Record<TeamId, string[]>; names: Record<TeamId, string> } | null;
-  /** PUBLIC: the spectators whose bets won, and how much each won. (It only says they backed the winner, never anything else.) */
-  winningBettors: { bettorId: string; delta: number }[];
-  /** Set when the underdog won this round: they collected `bonus` too. `byDraw` = they won because they were among the players tied for first. */
-  underdog: (Underdog & { byDraw: boolean }) | null;
 }
 
 /** Everything a phone needs to draw the lobby. The server sends a fresh copy on every change. */
@@ -519,31 +485,10 @@ export interface RoomState {
   name: string; // what the room is called in the list
   hasPassword: boolean; // (the password itself never leaves the server)
   hostId: string;
-  /** Everyone in the room, in join order: those playing AND those watching (see `watchingIds`). */
+  /** Everyone in the room, in join order. Every one of them plays (there are no spectators). */
   players: Player[];
-  /**
-   * Members who are not in this round. They keep their points and still count when the session winner is decided, but they
-   * don't ready up and aren't in the round. Every spectator is in here, and so is someone with a seat who joined mid-round
-   * (until that round is over: then they play). Nobody can switch from watching to playing on their own.
-   */
-  watchingIds: string[];
   /** Each member's color (from PLAYER_COLORS), by player id: their color in every game. Everyone has a different one. */
   colors: Record<string, string>;
-  /**
-   * Members with NO SEAT, in line order: they only watch, and they are the only people who can bet. A room has MAX_PLAYERS seats; whoever
-   * joins with no seat free is added to the back of this line, and so is anyone who gives up their seat. A seat is never taken on your own:
-   * when one opens up (someone leaves or gives theirs up) the FIRST in this line gets it automatically.
-   */
-  spectatorOnlyIds: string[];
-  /**
-   * YOUR bet for the coming (or running) round, if you have one, keyed by your id. Bets are private: the server only ever sends
-   * you your own, nobody can see who anyone else bet on. You bet in the ready step; the stake is locked when the countdown ends.
-   */
-  bets: Record<string, Bet>;
-  /** The underdog of the round that is about to start / running, or null. Shown to everyone during the 'underdog' phase. */
-  underdog: Underdog | null;
-  /** Server clock when the 'underdog' announcement ends and the round starts, or null. */
-  underdogEndsAt: number | null;
   /** Players whose connection dropped (a refresh, a bad signal): their seat is held for a grace period, and they come back by reconnecting. */
   offlineIds: string[];
   /** The team step: when the host pressed Start, the server time the start countdown ends (null = not counting; the host can cancel). */
@@ -590,11 +535,8 @@ export type RoomError =
   | 'COLOR_TAKEN' // someone else already has that color
   | 'INVALID_COLOR' // not one of PLAYER_COLORS
   | 'INVALID_PROFILE' // an empty or unusable name, or an avatar that is not one of the presets
-  | 'NO_SEAT' // a spectator tried to switch to playing (seats are only filled from the line when one opens up)
-  | 'NOT_A_SPECTATOR' // only spectators can bet
-  | 'INVALID_BET' // not a playing player, or more victory points than the bettor has
   | 'ALREADY_IN_ROOM'
-  | 'GAME_IN_PROGRESS'
+  | 'GAME_IN_PROGRESS' // the room is in the middle of a round: nobody can join until it is over (a player who was already in it can still come back)
   | 'NOT_IN_ROOM'
   | 'NOT_HOST'
   | 'INVALID_SETTING'
@@ -616,8 +558,8 @@ export interface RoomListing {
   name: string;
   hasPassword: boolean;
   hostName: string;
-  members: number; // everyone in it: players and spectators
-  capacity: number; // MAX_PLAYERS + MAX_SPECTATORS
+  members: number; // everyone in it
+  capacity: number; // MAX_PLAYERS
   full: boolean;
   gameName: string | null;
   phase: RoomPhase;
@@ -629,12 +571,10 @@ export interface CreateRoomOptions {
   password?: string; // default: none
 }
 
-/** What someone sends to join a room: its id, the password if it has one, and whether they only want to watch. */
+/** What someone sends to join a room: its id, and the password if it has one. */
 export interface JoinRequest {
   code: string;
   password?: string;
-  /** Join as a spectator even if a seat is free (only possible when joining: seats never change by choice afterwards, except by giving yours up). */
-  asSpectator?: boolean;
 }
 
 export interface JoinResult {
@@ -658,8 +598,6 @@ export interface ClientToServerEvents {
   'room:join': (target: string | JoinRequest, ack: (res: Ack<JoinResult>) => void) => void;
   /** The list of rooms anyone can try to join. */
   'rooms:list': (ack: (res: Ack<RoomListing[]>) => void) => void;
-  /** Switch between playing (false) and watching (true). Lobby/countdown only. Your points are kept either way. */
-  'player:watching': (watching: boolean, ack?: (res: Ack<null>) => void) => void;
   'room:leave': () => void;
   /** The team step (the Random tile landed on a team game), host only: the teams are set, start the round. */
   'room:start-teams': (ack?: (res: Ack<null>) => void) => void;
@@ -682,12 +620,6 @@ export interface ClientToServerEvents {
   'player:loaded': (ack?: (res: Ack<null>) => void) => void;
   /** Clock sync: the server answers at once with its own clock (ms). The phone times the round trip, so it knows the server's clock to within half of it (see clockSync.ts). */
   'clock:ping': (ack: (serverTime: number) => void) => void;
-  /**
-   * Spectators only, lobby/countdown: bet on a player to win the round (`targetId`, or null to take the bet back), putting up
-   * `stake` victory points of your own (0..your points). With no stake: win +1, and you can't lose anything. With a stake: win that many points, lose that many.
-   * Changing a bet drops your Ready, so you ready up again with the bet you want.
-   */
-  'player:bet': (targetId: string | null, stake: number, ack?: (res: Ack<null>) => void) => void;
   /** Fire-and-forget (no ack) because taps are frequent. */
   'game:action': (action: GameAction) => void;
   /** Host only, lobby or session-over: wipe the scores and start a fresh session in the same room. */

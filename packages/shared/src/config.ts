@@ -1,14 +1,7 @@
 // Game-wide settings shared by client and server. Change them here only.
 
-/**
- * How many "seats" a room has: only this many people can play. Whoever joins when they are all taken is a spectator, in a line.
- * A seat holder may give theirs up (becoming a spectator at the back of the line); nobody may take a seat on their own. A seat
- * opens only when someone leaves or gives theirs up, and then the first spectator in line gets it automatically.
- */
+/** How many people a room holds: everyone in it plays (there are no spectators). A full room cannot be joined. */
 export const MAX_PLAYERS = 8;
-/** Extra spectator-only people a room can hold beyond the seats (this bounds the room's broadcasts). */
-export const MAX_SPECTATORS = 8; // (so a room holds at most MAX_PLAYERS + MAX_SPECTATORS = 16 people)
-
 /** Display-name length limit (used by the UI and checked by the server). */
 export const DISPLAY_NAME_MAX = 20;
 
@@ -54,16 +47,6 @@ export const RESULTS_SECONDS = 4;
 /** How long a Snowball round lasts. */
 export const SNOWBALL_SECONDS = 60;
 
-/** The smallest stake a spectator can put up on a bet (points of their own). A bet with no stake is a free bet; anything staked is at least this. */
-export const MIN_STAKE = 2;
-
-/**
- * The underdog rule (see GAME_RULES.md): it only applies to rounds with at least this many players, and only when exactly
- * one of them has no bets on them while every other player has at least one. The announcement is shown for UNDERDOG_SECONDS.
- */
-export const UNDERDOG_MIN_PLAYERS = 3;
-export const UNDERDOG_SECONDS = 5;
-
 /** How long a Penguin Lasso round lasts. */
 export const PENGUIN_SECONDS = 60;
 
@@ -105,7 +88,7 @@ export const FISHING_BREACH_SECONDS = 4.4;
 
 /**
  * The START SCREEN: when a round is about to begin, the screen flashes (fades to a pale color over the countdown), and the flash fades away to show a
- * loading page with the game's picture and title. It is its own step ("starting") between the countdown (or the underdog announcement) and the round: the
+ * loading page with the game's picture and title. It is its own step ("starting") between the countdown and the round: the
  * round does NOT start until it is over. The flash takes START_FLASH_IN_MS to cover the screen and START_FLASH_OUT_MS to fade away again (so the page is fully
  * visible 2 s in); the page is then held until STARTING_MS (3.5 s in all), and on phones it fades away over the start of the game (a cross-fade, not a cut).
  */

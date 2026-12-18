@@ -9,13 +9,12 @@ let failures = 0;
 const check = (name: string, ok: boolean) => { if (!ok) failures++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); };
 const player = (id: string): Player => ({ id, name: id, avatarUrl: null });
 
-function setup(ids: string[], spectators: string[] = []) {
+function setup(ids: string[]) {
   const rooms = new RoomManager({ countdownMs: 0, roundMs: 10_000, finishMs: 0, resultsMs: 0, startingMs: 0, introMs: 0, forceRandom: null } as never);
   const made = rooms.create(player(ids[0]));
   if (!made.ok) throw new Error('create failed');
   const code = made.room.code;
-  for (const id of [...ids.slice(1), ...spectators]) rooms.join(code, player(id));
-  for (const id of spectators) rooms.setWatching(id, true);
+  for (const id of ids.slice(1)) rooms.join(code, player(id));
   rooms.setSettings(ids[0], { gameId: 'roach-hunt' });
   return { rooms, code, state: () => rooms.stateOf(code)!, ids };
 }
@@ -55,19 +54,14 @@ const wins = (r: ReturnType<typeof setup>) => (r.rooms as unknown as { rooms: Ma
   check('the sides cannot be swapped by players in a one-against-all game', r.rooms.setTeam('B', 'purple').ok === false);
 }
 {
-  // bets are on a side, placed in the lobby before the sides are drawn
-  const r = setup(['A', 'B', 'C'], ['S']);
-  wins(r).S = 10;
-  check('a spectator can bet on a side before the sides are drawn', r.rooms.setBet('S', 'purple', 2).ok && r.state().bets.S.targetId === 'purple');
-  check('...but not on a player', r.rooms.setBet('S', 'A', 0).ok === false);
-  for (const id of ['A', 'B', 'C', 'S']) r.rooms.setReady(id, true);
+  // the sandal squashes nobody and nobody starves in time: a surviving roach means the roaches win
+  const r = setup(['A', 'B', 'C']);
+  for (const id of ['A', 'B', 'C']) r.rooms.setReady(id, true);
   const playing = r.rooms.finishCountdown(r.code, r.state().countdownEndsAt!)!;
-  check('there is no underdog in a one-against-all game', playing.underdog === null && playing.phase === 'playing');
-  // the sandal squashes nobody and nobody starves in time: a surviving roach means the roaches win, so a bet on the sandal loses its stake
+  check('the round starts straight away', playing.phase === 'playing');
   const ended = r.rooms.finishRound(r.code, playing.game!.endsAt)!;
   const res = ended.room.result!;
   check('the clock runs out with roaches alive: THE ROACHES win (no draws), the sides named for this game', res.team?.winner === 'yellow' && res.team.totals.yellow === 2 && res.team.totals.purple === 0 && res.team.names.yellow === 'The Roaches' && res.team.names.purple === 'The Sandal');
-  check('the bet on the sandal loses its stake', res.bets.length === 1 && res.bets[0].delta === -2 && ended.room.scores.S === 8);
 }
 {
   // a player leaving mid-round

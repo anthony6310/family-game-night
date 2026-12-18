@@ -15,7 +15,6 @@
     "test:snowball-net": "tsx scripts/test-snowball-net.ts",
     "test:finish": "tsx scripts/test-finish.ts",
     "test:network": "tsx scripts/test-network.ts",
-    "test:spectators": "tsx scripts/test-spectators.ts",
     "test:fish": "tsx scripts/test-fish.ts",
     "test:penguin": "tsx scripts/test-penguin.ts",
     "test:fishing": "tsx scripts/test-fishing.ts",
@@ -38,14 +37,11 @@
     "test:santa-net": "tsx scripts/test-santa-net.ts",
     "test:roomlist": "tsx scripts/test-roomlist.ts",
     "test:fishing-net": "tsx scripts/test-fishing-net.ts",
-    "test:betting": "tsx scripts/test-betting.ts",
-    "test:underdog": "tsx scripts/test-underdog.ts",
     "test:colors": "tsx scripts/test-colors.ts",
     "test:random": "tsx scripts/test-random.ts",
     "test:teams": "tsx scripts/test-teams.ts",
     "test:tug": "tsx scripts/test-tug.ts",
     "test:reconnect": "tsx scripts/test-reconnect.ts",
-    "test:underdog-net": "tsx scripts/test-underdog-net.ts",
     "test:finish-length": "tsx scripts/test-finish-length.ts"
   },
   "dependencies": {

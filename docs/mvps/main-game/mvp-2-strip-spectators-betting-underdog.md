@@ -1,6 +1,6 @@
 # MVP 2: Remove spectators, betting and the underdog
 
-Status: not started. Depends on: MVP 1.
+Status: DONE, waiting for your review. Depends on: MVP 1 (done).
 
 ## Goal
 
@@ -36,3 +36,13 @@ Tests
 ## Risks
 
 - `RoundResult` and `RoomState` are consumed by every results/winner component; the compiler will catch them all, but it is a wide diff.
+
+## What was actually done (differences from the plan above)
+
+- Joining a running round is refused with the existing `GAME_IN_PROGRESS` error (no new `MATCH_IN_PROGRESS`). Refused phases: `teams`, `roulette`, `starting`, `playing`, `finish`. The room list shows those rooms as "Playing now" with Join disabled.
+- `personalize` stays as an identity function (the privacy hook the main game will use for hands and recipes).
+- `underdog` phase, its timer and `finishUnderdog` are gone; so are `setWatching`, `setBet`, `promoteSeats`, `settleBets`, `findUnderdog` and the seat/line bookkeeping. `RoundResult` lost `bets`, `winningBettors` and `underdog`; `RoomState` lost `watchingIds`, `spectatorOnlyIds`, `bets`, `underdog`, `underdogEndsAt`.
+- Web: deleted `BetPanel` and `UnderdogReveal`; "Join as spectator", the seat give-up text and the bet panels are gone; the winner banner no longer lists bettors; about 35 lines of dead CSS removed.
+- Left alone on purpose: `apps/web/src/spectate/*` and the `isPlayer` branches inside the 12 mini-game screens (unreachable now; removal is in MVP 10).
+- Tests deleted: `test-betting`, `test-underdog`, `test-underdog-net`, `test-spectators`. Edited to match: colors, finish, lobby, lone, roomlist, rooms, starting, teams.
+- Docs: reference guides updated; a "Retired" note added at the top of `GAME_RULES.md` and in `NEW_GAME_GUIDE.md` instead of rewriting the old rule text now.

@@ -8,7 +8,6 @@ import { waitUntilSettled } from '../lib/settle';
 import { StartingScreen } from '../components/StartingScreen';
 import { LobbyHub } from '../components/lobby/LobbyHub';
 import { TeamStep } from '../components/lobby/TeamStep';
-import { UnderdogReveal } from '../components/UnderdogReveal';
 import { useRoom } from '../room/RoomContext';
 import { useScreenFlash } from '../components/screenFlash';
 import { useGameTheme } from '../audio/gameThemes';
@@ -196,10 +195,6 @@ export function LobbyPage() {
   // The Random tile landed on a TEAM game: the round pauses so the players can manage the teams; the host starts it.
   if (room.phase === 'teams') {
     return <TeamStep room={room} selfId={selfId} serverNow={serverNow} error={error} run={run} />;
-  }
-  // Between the countdown and the start of the round: everyone is shown the underdog (only happens when there is one).
-  if (room.phase === 'underdog' && room.underdog && room.underdogEndsAt !== null) {
-    return <UnderdogReveal underdog={room.underdog} players={room.players} endsAt={room.underdogEndsAt} serverNow={serverNow} />;
   }
   // The flash step without a game (it always has one: this is only a fallback): the plain loading page.
   if (room.phase === 'starting') {

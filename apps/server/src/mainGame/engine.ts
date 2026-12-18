@@ -211,6 +211,12 @@ export function skipTurn(state: MainGameState, now: number): MainGameState {
   return s;
 }
 
+/** The first turn really starts now (the opening sequence took the time between `createMainGame` and now): a fresh turn timer. */
+export function restartTurnTimer(state: MainGameState, now: number): MainGameState {
+  if (activePlayer(state) === null) return state;
+  return { ...state, turnEndsAt: now + state.rules.turnSeconds * 1000 };
+}
+
 /** The mini-game is over: the next round starts, in the same turn order. Does nothing unless the round is complete. */
 export function startNextRound(state: MainGameState, now: number): MainGameState {
   if (!state.roundComplete || state.winnerId !== null) return state;

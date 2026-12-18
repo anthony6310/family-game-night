@@ -31,7 +31,7 @@ check('origins: CLIENT_ORIGIN accepts a comma separated list', JSON.stringify(pa
 
 // ---- the real server, reached the way a phone would reach it ----
 const lan = lanAddresses()[0];
-const httpServer = createGameServer(''); // no CLIENT_ORIGIN at all: local network addresses must still work
+const httpServer = createGameServer('', { arcade: true }); // no CLIENT_ORIGIN at all: local network addresses must still work
 await new Promise<void>((r) => httpServer.listen(0, r));
 const port = (httpServer.address() as AddressInfo).port;
 

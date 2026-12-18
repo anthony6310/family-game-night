@@ -17,7 +17,7 @@ interface Player { socket: Client; id: string; latest: RoomState | null }
 const sockets: Client[] = [];
 const servers: ReturnType<typeof createGameServer>[] = [];
 async function start(options: Parameters<typeof createGameServer>[1]) {
-  const httpServer = createGameServer('http://localhost:5173', { finishMs: 50, resultsMs: 60_000, onRound: () => {}, onSession: () => {}, ...options });
+  const httpServer = createGameServer('http://localhost:5173', { arcade: true, finishMs: 50, resultsMs: 60_000, onRound: () => {}, onSession: () => {}, ...options });
   servers.push(httpServer);
   await new Promise<void>((r) => httpServer.listen(0, r));
   return `http://localhost:${(httpServer.address() as AddressInfo).port}`;

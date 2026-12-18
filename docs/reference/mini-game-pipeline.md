@@ -72,7 +72,7 @@ Synthesized from `audio/synth.ts`; played with `audio.playFlat` or the positiona
 
 ## Testing pattern
 
-Engine test (no sockets), net test (in-process server via `createGameServer` with shortened timings, real websockets), then typecheck. Options such as `countdownMs`, `startingMs`, `introMs`, `finishMs`, `rouletteMs`, `forceRandom` and `reconnectGraceMs: 0` shorten flows; tests that shorten the countdown get no roulette, flash or intro unless they ask. Per the project's working rules, run only the tests relevant to a change; run the full suite when asked. Use separate ports for any dev servers.
+Engine test (no sockets), net test (in-process server via `createGameServer` with shortened timings, real websockets), then typecheck. **Tests of the mini-game flow pass `arcade: true`** to `new RoomManager({...})` / `createGameServer(...)`: since MVP 4 a room runs the main game unless the server is started in the old, arcade flow (see `room-and-lobby.md`; `ARCADE=1 npm run dev` does the same for the dev server, handy when developing a mini-game). Options such as `countdownMs`, `startingMs`, `introMs`, `finishMs`, `rouletteMs`, `forceRandom` and `reconnectGraceMs: 0` shorten flows; tests that shorten the countdown get no roulette, flash or intro unless they ask. Per the project's working rules, run only the tests relevant to a change; run the full suite when asked. Use separate ports for any dev servers.
 
 ## Known exceptions
 

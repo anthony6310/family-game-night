@@ -17,7 +17,7 @@ const check = (name: string, ok: boolean) => {
 };
 
 // ---- tiny helpers ----
-const httpServer = createGameServer('http://localhost:5173', { reconnectGraceMs: 0 }); // (closing a connection means "leave" here: no grace period, see test-reconnect.ts for the real one)
+const httpServer = createGameServer('http://localhost:5173', { arcade: true, reconnectGraceMs: 0 }); // (closing a connection means "leave" here: no grace period, see test-reconnect.ts for the real one)
 await new Promise<void>((r) => httpServer.listen(0, r)); // port 0 = pick any free port
 const serverUrl = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
 

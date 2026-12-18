@@ -4,6 +4,9 @@ import { DEFAULT_ROOM_NAME, ROOM_NAME_MAX, ROOM_PASSWORD_MAX, type RoomState } f
 interface Props {
   room: RoomState;
   isHost: boolean;
+  selfId: string | null;
+  /** Host only: remove another player from the room. */
+  onKick: (playerId: string) => void;
   onSettings: (change: { name?: string; password?: string | null }) => Promise<unknown>;
   onEndSession: () => void;
   onClose: () => void;
@@ -11,7 +14,7 @@ interface Props {
 }
 
 /** The ROOM menu (the ⚙): for the host the room's name and password, End session and Close room; for everyone Leave room. */
-export function RoomSheet({ room, isHost, onSettings, onEndSession, onClose, onLeave }: Props) {
+export function RoomSheet({ room, isHost, selfId, onKick, onSettings, onEndSession, onClose, onLeave }: Props) {
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [passwordDraft, setPasswordDraft] = useState('');
   return (
@@ -38,6 +41,16 @@ export function RoomSheet({ room, isHost, onSettings, onEndSession, onClose, onL
           {room.roundsPlayed > 0 && <button onClick={onEndSession}>End session</button>}
           <button className="link" onClick={onClose}>Close room</button>
         </>
+      )}
+      {isHost && room.players.some((p) => p.id !== selfId) && (
+        <section aria-label="Remove a player">
+          <h3>Remove a player</h3>
+          <ul className="players">
+            {room.players.filter((p) => p.id !== selfId).map((p) => (
+              <li key={p.id}><span className="player-name">{p.name}</span><button className="link" onClick={() => onKick(p.id)}>Remove</button></li>
+            ))}
+          </ul>
+        </section>
       )}
       <button className="link" onClick={onLeave}>Leave room</button>
     </div>

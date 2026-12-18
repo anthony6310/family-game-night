@@ -1,6 +1,6 @@
 # MVP 4: Room integration and a placeholder screen
 
-Status: not started. Depends on: MVP 2 and MVP 3.
+Status: DONE, waiting for your review. Depends on: MVP 2 and MVP 3 (done).
 
 ## Goal
 
@@ -38,3 +38,16 @@ Tests
 ## Risks
 
 - Adding a mode flag to a 1,100-line `RoomManager` is the riskiest edit of the whole plan; the plan is to put main-game logic in its own module and keep the `RoomManager` changes to phase routing and delegation.
+
+## What was actually done (differences from the plan above)
+
+- Modes: `RoomState.mode` is `main` or `arcade`. The server option is `arcade` (`ARCADE=1` for the dev server, `OPENING_MS` shortens the placeholder opening). All 25 old test scripts that drive the old flow now pass `arcade: true` (a one-line change each); they all still pass.
+- Privacy: the server keeps `ServerRoomState` (the public state plus `mainState`); `personalize` builds each player's `main` view and drops `mainState`.
+- New events: `main:action`, `room:kick`, `main:new-game`, `room:kicked`. New phases: `opening`, `turns`, `leaderboard`. New room errors: the engine's reasons (`NOT_YOUR_TURN`, ...) are room errors too.
+- Grace period raised from 30 s to 5 minutes (`RECONNECT_GRACE_SECONDS`).
+- Kick: a "Remove a player" list in the lobby's room menu (host) and a Remove button per player on the placeholder screen. A kicked player may rejoin while the room is in the lobby.
+- The placeholder screen is `MainGamePlaceholder.tsx` (opening, turns, leaderboard, Leave, host End match / Remove / New game / Close room). The lobby shows "The main game" instead of the game picker.
+- Tests added: `test:main-room` (56 checks, no sockets) and `test:main-net` (29 checks, real sockets). I broke the room logic on purpose three ways (leaking `mainState`, not ending the match with too few players, not skipping offline players) and the tests caught each.
+- Decided while building: a turn that begins for an offline player is passed at once (bounded, so a room of offline players cannot loop); the leaderboard can be joined (a new game is about to start); `scores` in the room state are the match's VP (all zero until MVP 5).
+- Not done (by design): the mini-game after a round (MVP 5), the real opening (MVP 6), the real screens (MVP 7 onwards).
+

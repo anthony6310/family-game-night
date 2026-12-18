@@ -7,7 +7,7 @@ import {
   COUNTDOWN_SECONDS, FINISH_SECONDS, RANDOM_GAME, ROULETTE_SECONDS, GAME_INTRO_COUNT_SECONDS, GAME_INTRO_HOLD_SECONDS, ACTIVE_GAMES, GAMES, MAX_PLAYERS, RESULTS_SECONDS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH,
   FLAKE_SECONDS, FROG_SECONDS, GOAT_SECONDS, PIRATE_SECONDS, SHELTER_SECONDS, PENGUIN_SECONDS, SANTA_SECONDS, SNOWBALL_SECONDS, REVEAL_LEAD_MS, STARTING_MAX_MS, STARTING_MS, TAP_RACE_SECONDS, TUG_SECONDS, getGame,
   DEFAULT_ROOM_NAME, MAX_ROOMS, ROOM_NAME_MAX, ROOM_PASSWORD_MAX, type RoomListing,
-  type GameAction, type GameId, type GameView, type Player, type RoomError, type RoomPhase, type RoomSettings, type RoomState,
+  MIN_MAIN_PLAYERS, OPENING_SECONDS, type MainGameAction, type RoomMode, type GameAction, type GameId, type GameView, type Player, type RoomError, type RoomPhase, type RoomSettings, type RoomState,
   type RoundResult, TEAM_IDS, TEAM_NAMES, isTeamId, type TeamId,
 } from '@fgn/shared';
 import { createAdoptionDay } from './games/adoptionDay';
@@ -23,8 +23,17 @@ import { createSnowball } from './games/snowball';
 import { createTapRace } from './games/tapRace';
 import { createTugOfWar } from './games/tugOfWar';
 import type { GameEngine } from './games/types';
+import {
+  activePlayer, applyAction, createMainGame, expireTurn, removePlayer as removeFromMatch, restartTurnTimer, skipTurn, startNextRound, viewFor, type MainGameState,
+} from './mainGame/engine';
+
+/** What the server holds about a room's state: the room state phones get, plus the main game's whole state (hands and recipes of everyone), which `personalize` cuts down per player before anything is sent. */
+export type ServerRoomState = RoomState & { mainState: MainGameState | null };
 
 interface Room {
+  mode: RoomMode; // 'main' (the real flow) or 'arcade' (the old flow, for tests and developing mini-games)
+  main: MainGameState | null; // the main game's match (null in the lobby and in the arcade flow)
+  openingEndsAt: number | null; // when the opening sequence before the first turn ends
   code: string;
   hostId: string;
   players: Map<string, Player>; // a Map keeps insertion order = join order
@@ -78,7 +87,7 @@ export interface SessionRecord {
 
 /** What a change produced: the new room state, plus records to persist if anything was decided. */
 export interface Outcome {
-  room: RoomState;
+  room: ServerRoomState;
   round?: RoundRecord;
   rounds?: RoundRecord[]; // a TEAM game's round: one record for every member of the winning team
   session?: SessionRecord;
@@ -104,9 +113,13 @@ export class RoomManager {
   private startingMaxMs: number; // the most it can last while waiting for slow phones to load
   private finishMsOverride: number | undefined; // set by tests: every game's finish sequence lasts this long
   private engines: Record<GameId, GameEngine>;
+  private arcade: boolean; // the old flow (the host picks a mini-game, everyone readies up, it runs, back to the lobby): for tests and developing mini-games. Otherwise the main game runs.
+  private openingMs: number; // how long the opening sequence before the first turn lasts (0 in tests that shorten the countdown, unless they ask)
 
   /** Durations are injectable so tests can run fast. */
-  constructor(options: { countdownMs?: number; roundMs?: number; snowballMs?: number; resultsMs?: number; finishMs?: number; startingMs?: number; startingMaxMs?: number; introMs?: number; rouletteMs?: number; forceRandom?: GameId | null } = {}) {
+  constructor(options: { countdownMs?: number; roundMs?: number; snowballMs?: number; resultsMs?: number; finishMs?: number; startingMs?: number; startingMaxMs?: number; introMs?: number; rouletteMs?: number; forceRandom?: GameId | null; arcade?: boolean; openingMs?: number } = {}) {
+    this.arcade = options.arcade ?? false;
+    this.openingMs = options.openingMs ?? (options.countdownMs !== undefined ? 0 : OPENING_SECONDS * 1000);
     this.forceRandom = options.forceRandom ?? null; // (only tests use this: it makes the Random tile land on one game, even a team game)
     this.countdownMs = options.countdownMs ?? COUNTDOWN_SECONDS * 1000;
     this.rouletteMs = options.rouletteMs ?? (options.countdownMs !== undefined ? 0 : ROULETTE_SECONDS * 1000);
@@ -172,6 +185,9 @@ export class RoomManager {
       resultsEndsAt: null,
       roundsPlayed: 0,
       sessionWinner: null,
+      main: null,
+      openingEndsAt: null,
+      mode: this.arcade ? 'arcade' : 'main',
     };
     this.rooms.set(room.code, room);
     this.roomOfPlayer.set(host.id, room.code);
@@ -198,7 +214,7 @@ export class RoomManager {
         return fail('WRONG_PASSWORD');
       }
     }
-    if (room.phase === 'teams' || room.phase === 'roulette' || room.phase === 'starting' || room.phase === 'playing' || room.phase === 'finish') return fail('GAME_IN_PROGRESS');
+    if (room.phase === 'teams' || room.phase === 'roulette' || room.phase === 'starting' || room.phase === 'playing' || room.phase === 'finish' || room.phase === 'opening' || room.phase === 'turns') return fail('GAME_IN_PROGRESS');
     room.players.set(player.id, player);
     room.roster.set(player.id, player);
     room.colors.set(player.id, this.freeColor(room)); // everyone starts with a color nobody has; they can change it
@@ -221,14 +237,14 @@ export class RoomManager {
       members: room.players.size,
       capacity: MAX_PLAYERS,
       full: room.players.size >= MAX_PLAYERS,
-      gameName: getGame(room.settings.gameId)?.name ?? null,
+      gameName: this.arcade ? (getGame(room.settings.gameId)?.name ?? null) : 'Main game',
       phase: room.phase,
     }));
     return listings.sort((a, b) => Number(a.full) - Number(b.full)).slice(0, 100);
   }
 
   /** Removes a player. `room` is null if the room is now empty and deleted. */
-  leave(playerId: string): { code: string; room: RoomState | null; session?: SessionRecord } | null {
+  leave(playerId: string): { code: string; room: ServerRoomState | null; session?: SessionRecord } | null {
     const code = this.roomOfPlayer.get(playerId);
     const room = code ? this.rooms.get(code) : undefined;
     if (!code || !room) return null;
@@ -257,6 +273,7 @@ export class RoomManager {
       room.game.state = room.game.engine.removePlayer(room.game.state, playerId);
       if (this.participants(room).length < this.minPlayers(room) || (this.isTeamGame(room) && !this.teamsFilled(room))) this.abortRound(room); // (a team with nobody left in it ends the round too)
     }
+    if (room.main && (room.phase === 'opening' || room.phase === 'turns' || room.phase === 'leaderboard')) this.afterMatchLeave(room, playerId);
     this.reconcile(room);
     return { code, room: toState(room) };
   }
@@ -282,6 +299,7 @@ export class RoomManager {
     const room = this.roomFor(playerId);
     if (!room) return fail('NOT_IN_ROOM');
     if (room.hostId !== playerId) return fail('NOT_HOST');
+    if (!this.arcade && change.gameId !== undefined) return fail('INVALID_SETTING'); // (the main game picks the mini-games itself)
     const teamStep = room.phase === 'teams'; // (the team step lets the host change only team swapping)
     if (room.phase !== 'lobby' && room.phase !== 'countdown' && !teamStep) return fail('WRONG_PHASE');
     if (teamStep && (change.gameId !== undefined || change.name !== undefined || change.password !== undefined)) return fail('WRONG_PHASE');
@@ -367,6 +385,7 @@ export class RoomManager {
     if (!room) return fail('NOT_IN_ROOM');
     room.offline.add(playerId);
     room.ready.delete(playerId);
+    if (room.phase === 'turns') this.settleTurns(room); // (an offline player's turn is passed so nobody waits for them)
     if (room.phase === 'playing' && room.game) { // (let go of the controls: no one should keep skating on their last steer)
       this.gameAction(playerId, { type: 'steer', x: 0, z: 0 });
       this.gameAction(playerId, { type: 'sprint', on: false });
@@ -409,7 +428,7 @@ export class RoomManager {
     const room = this.roomFor(playerId);
     if (!room) return fail('NOT_IN_ROOM');
     if (room.phase !== 'lobby' && room.phase !== 'countdown') return fail('WRONG_PHASE');
-    if (!room.settings.gameId && !room.settings.random) return fail('NO_GAME_SELECTED'); // (the Random tile counts: the game is chosen when everyone is ready)
+    if (this.arcade && !room.settings.gameId && !room.settings.random) return fail('NO_GAME_SELECTED'); // (the Random tile counts: the game is chosen when everyone is ready)
 
     if (ready) room.ready.add(playerId);
     else room.ready.delete(playerId);
@@ -421,10 +440,11 @@ export class RoomManager {
    * Called by the timer when a countdown expires: the round starts NOW.
    * `expectedEndsAt` guards against a stale timer from a countdown that was cancelled and restarted.
    */
-  finishCountdown(code: string, expectedEndsAt: number): RoomState | null {
+  finishCountdown(code: string, expectedEndsAt: number): ServerRoomState | null {
     const room = this.rooms.get(code);
     if (!room || room.phase !== 'countdown' || room.countdownEndsAt !== expectedEndsAt) return null;
     room.countdownEndsAt = null;
+    if (!this.arcade) { this.beginMatch(room); return toState(room); }
     // The Random tile: the server picks the game now (one that can be played with this many players), and everyone watches the roulette spin onto it.
     if (room.settings.random) {
       const pool = this.randomPool(room);
@@ -477,7 +497,7 @@ export class RoomManager {
   }
 
   /** The team step's countdown ended: the round starts. Same stale-timer guard as the other countdowns. */
-  finishTeamCountdown(code: string, expectedEndsAt: number): RoomState | null {
+  finishTeamCountdown(code: string, expectedEndsAt: number): ServerRoomState | null {
     const room = this.rooms.get(code);
     if (!room || room.phase !== 'teams' || room.teamCountdownEndsAt !== expectedEndsAt) return null;
     room.teamCountdownEndsAt = null;
@@ -495,7 +515,7 @@ export class RoomManager {
   }
 
   /** The roulette is over: carry on as a normal start. Same stale-timer guard as the countdown. */
-  finishRoulette(code: string, expectedEndsAt: number): RoomState | null {
+  finishRoulette(code: string, expectedEndsAt: number): ServerRoomState | null {
     const room = this.rooms.get(code);
     if (!room || room.phase !== 'roulette' || room.roulette?.endsAt !== expectedEndsAt) return null;
     room.roulette = null;
@@ -527,7 +547,7 @@ export class RoomManager {
   }
 
   /** The minimum time of the flash step is over. The round begins now if everyone has loaded; otherwise it waits (for `setLoaded`, or for the deadline). Returns the new state only if the round began. Same stale-timer guard as the countdown. */
-  finishStarting(code: string, expectedEndsAt: number): RoomState | null {
+  finishStarting(code: string, expectedEndsAt: number): ServerRoomState | null {
     const room = this.rooms.get(code);
     if (!room || room.phase !== 'starting' || room.startingEndsAt !== expectedEndsAt) return null;
     room.startingEndsAt = null;
@@ -536,7 +556,7 @@ export class RoomManager {
   }
 
   /** The safety net: the deadline passed with some phone still not ready, so the round begins anyway. Same stale-timer guard. */
-  forceStarting(code: string, expectedDeadline: number): RoomState | null {
+  forceStarting(code: string, expectedDeadline: number): ServerRoomState | null {
     const room = this.rooms.get(code);
     if (!room || room.phase !== 'starting' || room.startingDeadline !== expectedDeadline) return null;
     this.beginPlay(room);
@@ -645,7 +665,7 @@ export class RoomManager {
   }
 
   /** Finish sequence over: show the round summary screen. Same stale-timer guard as the countdown. */
-  finishFinish(code: string, expectedEndsAt: number): RoomState | null {
+  finishFinish(code: string, expectedEndsAt: number): ServerRoomState | null {
     const room = this.rooms.get(code);
     if (!room || room.phase !== 'finish' || room.finishEndsAt !== expectedEndsAt) return null;
     room.phase = 'results';
@@ -663,7 +683,7 @@ export class RoomManager {
   }
 
   /** Current state of a room (used for batched broadcasts), or null if it no longer exists. */
-  stateOf(code: string): RoomState | null {
+  stateOf(code: string): ServerRoomState | null {
     const room = this.rooms.get(code);
     return room ? toState(room) : null;
   }
@@ -678,6 +698,7 @@ export class RoomManager {
       return ok(room);
     }
     if (room.phase === 'results') return { ok: true, ...this.advanceAfterResults(room) };
+    if (room.main && (room.phase === 'opening' || room.phase === 'turns' || room.phase === 'leaderboard')) { this.endMatch(room); return ok(room); } // (the host ends the match early)
     return fail('WRONG_PHASE');
   }
 
@@ -701,11 +722,118 @@ export class RoomManager {
     const room = this.roomFor(playerId);
     if (!room) return { ok: false, error: 'NOT_IN_ROOM' };
     if (room.hostId !== playerId) return { ok: false, error: 'NOT_HOST' };
-    if (room.phase !== 'lobby' && room.phase !== 'session-over') return { ok: false, error: 'WRONG_PHASE' };
+    if (room.phase !== 'lobby' && room.phase !== 'session-over' && room.phase !== 'leaderboard') return { ok: false, error: 'WRONG_PHASE' };
     const session = this.saveWinner(room); // closing straight from the lobby still saves the session
     for (const id of room.players.keys()) this.roomOfPlayer.delete(id);
     this.rooms.delete(room.code);
     return { ok: true, code: room.code, session };
+  }
+
+  // ---------- the main game ----------
+
+  /** The lobby countdown ended: the match is made (everyone gets a recipe and a hand, the turn order is drawn) and the opening sequence plays before the first turn. */
+  private beginMatch(room: Room) {
+    const now = Date.now();
+    room.ready.clear();
+    room.wins = {};
+    room.roundsPlayed = 0;
+    room.roundSeq++;
+    room.main = createMainGame(this.participants(room), now);
+    if (this.openingMs <= 0) { this.startTurns(room); return; }
+    room.phase = 'opening';
+    room.openingEndsAt = now + this.openingMs;
+  }
+
+  private startTurns(room: Room) {
+    room.phase = 'turns';
+    room.openingEndsAt = null;
+    room.main = restartTurnTimer(room.main!, Date.now());
+    this.settleTurns(room);
+  }
+
+  /** The opening sequence is over: the first turn starts. Same stale-timer guard as the countdown. */
+  finishOpening(code: string, expectedEndsAt: number): ServerRoomState | null {
+    const room = this.rooms.get(code);
+    if (!room || room.phase !== 'opening' || room.openingEndsAt !== expectedEndsAt) return null;
+    this.startTurns(room);
+    return toState(room);
+  }
+
+  /** A player does something on their turn (draw, play, discard, end the turn). The engine decides; its reason for refusing becomes the error. */
+  mainAction(playerId: string, action: MainGameAction): Result {
+    const room = this.roomFor(playerId);
+    if (!room) return fail('NOT_IN_ROOM');
+    if (room.phase !== 'turns' || !room.main) return fail('WRONG_PHASE');
+    const result = applyAction(room.main, playerId, action, Date.now());
+    if (result.error) return fail(result.error);
+    room.main = result.state;
+    this.afterMainChange(room);
+    return ok(room);
+  }
+
+  /** The active player's turn ran out (the turn timer fired): they draw a card if they can and the turn passes. Same stale-timer guard as the countdown. */
+  expireMainTurn(code: string, expectedEndsAt: number): ServerRoomState | null {
+    const room = this.rooms.get(code);
+    if (!room || room.phase !== 'turns' || !room.main || room.main.turnEndsAt !== expectedEndsAt) return null;
+    room.main = expireTurn(room.main, Math.max(Date.now(), expectedEndsAt));
+    this.afterMainChange(room);
+    return toState(room);
+  }
+
+  /** Someone completed their recipe: the match is over (the leaderboard). Otherwise turns and rounds carry on. */
+  private afterMainChange(room: Room) {
+    if (room.main!.winnerId !== null) { room.phase = 'leaderboard'; return; }
+    this.settleTurns(room);
+  }
+
+  /**
+   * Keeps the turns moving. A completed round starts the next one (MVP 5 puts a mini-game here), and the turn of a player whose phone is offline is passed at once, so nobody waits for
+   * them (they keep their seat and cards; after the grace period they leave like anyone). Bounded, so a room where everyone is offline cannot loop.
+   */
+  private settleTurns(room: Room) {
+    let skips = 0;
+    for (let guard = 0; guard < 4 * Math.max(1, room.main!.order.length); guard++) {
+      const main = room.main!;
+      if (main.winnerId !== null) return;
+      if (main.roundComplete) { room.main = startNextRound(main, Date.now()); room.roundsPlayed++; continue; }
+      const who = activePlayer(main);
+      if (who !== null && room.offline.has(who) && skips < main.order.length) { room.main = skipTurn(main, Date.now()); skips++; continue; }
+      return;
+    }
+  }
+
+  /** A player left while a match was running: their cards go to the discard pile and the turns carry on; too few players left ends the match. */
+  private afterMatchLeave(room: Room, playerId: string) {
+    room.main = removeFromMatch(room.main!, playerId, Date.now());
+    if (room.phase === 'leaderboard') return;
+    if (room.players.size < MIN_MAIN_PLAYERS) { this.endMatch(room); return; }
+    if (room.phase === 'turns') this.settleTurns(room);
+  }
+
+  /** The match is over for good (too few players, the host ended it, or a new game): back to the lobby, with nothing remembered. */
+  private endMatch(room: Room) {
+    room.wins = {};
+    room.roundsPlayed = 0;
+    this.abortRound(room);
+  }
+
+  /** Host only, on the leaderboard: a new game (back to the lobby, the match forgotten). */
+  newMatch(playerId: string): Result {
+    const room = this.roomFor(playerId);
+    if (!room) return fail('NOT_IN_ROOM');
+    if (room.hostId !== playerId) return fail('NOT_HOST');
+    if (room.phase !== 'leaderboard') return fail('WRONG_PHASE');
+    this.endMatch(room);
+    return ok(room);
+  }
+
+  /** Can the host remove this player? (The sockets layer does the removing: it also has to take the player's connection out of the room.) */
+  canKick(hostId: string, targetId: string): { ok: true } | { ok: false; error: RoomError } {
+    const room = this.roomFor(hostId);
+    if (!room) return { ok: false, error: 'NOT_IN_ROOM' };
+    if (room.hostId !== hostId) return { ok: false, error: 'NOT_HOST' };
+    if (targetId === hostId || typeof targetId !== 'string' || !room.players.has(targetId)) return { ok: false, error: 'INVALID_SETTING' };
+    return { ok: true };
   }
 
   // ---------- internals ----------
@@ -784,6 +912,8 @@ export class RoomManager {
 
   private toLobby(room: Room) {
     room.phase = 'lobby';
+    room.main = null;
+    room.openingEndsAt = null;
     if (room.loneRound) { // the one-against-all sides were for that round only: shuffle everyone onto balanced random teams again for the next team game
       room.loneRound = false;
       room.teams.clear();
@@ -874,7 +1004,7 @@ export class RoomManager {
     const randomOk = room.settings.random && ids.length >= Math.min(...ACTIVE_GAMES.filter((g) => !getGame(g.id)?.teams).map((g) => g.minPlayers)); // (the Random tile: any game that fits will do)
     // EVERYONE has to be ready.
     const everyoneReady = [...room.players.keys()].every((id) => room.ready.has(id));
-    const canStart = (randomOk || (Boolean(game) && ids.length >= game!.minPlayers && (!game!.teams || this.teamsFilled(room)))) && everyoneReady; // (a team game also needs a player on each team)
+    const canStart = !this.arcade ? ids.length >= MIN_MAIN_PLAYERS && everyoneReady : (randomOk || (Boolean(game) && ids.length >= game!.minPlayers && (!game!.teams || this.teamsFilled(room)))) && everyoneReady; // (a team game also needs a player on each team)
 
     if (room.phase === 'lobby' && canStart) {
       room.phase = 'countdown';
@@ -902,8 +1032,12 @@ export class RoomManager {
 
 const ok = (room: Room): Result => ({ ok: true, room: toState(room) });
 
-function toState(room: Room): RoomState {
+function toState(room: Room): ServerRoomState {
   return {
+    mode: room.mode,
+    main: null, // (the per-player view: filled in by `personalize`)
+    mainState: room.main,
+    openingEndsAt: room.openingEndsAt,
     code: room.code,
     name: room.name,
     hasPassword: room.passwordHash !== null,
@@ -922,7 +1056,7 @@ function toState(room: Room): RoomState {
     readyIds: [...room.ready],
     phase: room.phase,
     countdownEndsAt: room.countdownEndsAt,
-    scores: { ...room.wins },
+    scores: room.main ? { ...room.main.vp } : { ...room.wins },
     game: room.game ? room.game.engine.view(room.game.state) : null,
     result: room.result,
     roundsPlayed: room.roundsPlayed,
@@ -934,11 +1068,12 @@ function toState(room: Room): RoomState {
 }
 
 /**
- * The privacy hook: every phone gets its OWN copy of the room state, cut down to what that player may see. Today the room state holds nothing private, so this returns it as it is; it stays so
- * everything that is broadcast already goes through one place (the main game's hands and recipes will be cut here).
+ * The privacy hook: every phone gets its OWN copy of the room state, cut down to what that player may see. The main game's whole state (everyone's hand and recipe) is only ever in the server's
+ * `mainState`; here it becomes this player's `main` view (their own hand and recipe, everyone's bowls) and `mainState` is dropped, so nothing else of it leaves the server.
  */
-export function personalize(state: RoomState, _playerId: string): RoomState {
-  return state;
+export function personalize(state: ServerRoomState, playerId: string): RoomState {
+  const { mainState, ...rest } = state;
+  return { ...rest, main: mainState ? viewFor(mainState, playerId) : null };
 }
 
 

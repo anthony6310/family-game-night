@@ -29,6 +29,7 @@ check('timing: the round summary screen is 4 seconds', RESULTS_SECONDS === 4);
 
 const saved: RoundRecord[] = [];
 const httpServer = createGameServer('http://localhost:5173', {
+  arcade: true,
   countdownMs: 100, roundMs: 500, finishMs: FINISH_MS, resultsMs: RESULTS_MS, onRound: (r) => saved.push(r), onSession: () => {},
 });
 await new Promise<void>((r) => httpServer.listen(0, r));

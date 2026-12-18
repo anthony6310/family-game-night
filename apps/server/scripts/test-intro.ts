@@ -12,7 +12,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Two ready players with `gameId`; runs the (zero-length) countdown/flash steps so the round is playing. */
 function started(gameId: GameId, options: ConstructorParameters<typeof RoomManager>[0]) {
-  const rooms = new RoomManager({ countdownMs: 0, startingMs: 0, ...options });
+  const rooms = new RoomManager({ arcade: true, countdownMs: 0, startingMs: 0, ...options });
   const made = rooms.create(player('a'));
   if (!made.ok) throw new Error('create failed');
   const code = made.room.code;

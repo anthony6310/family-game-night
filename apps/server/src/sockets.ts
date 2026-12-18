@@ -2,7 +2,7 @@ import type { Server } from 'socket.io';
 import { RECONNECT_GRACE_SECONDS, type Ack, type ClientToServerEvents, type CreateRoomOptions, type JoinRequest, type Player, type RoomState, type ServerToClientEvents } from '@fgn/shared';
 import { AuthError, authenticate, signGuestId } from './auth';
 import { AttemptLimiter } from './limits';
-import { RoomManager, personalize, type Outcome, type Result, type RoundRecord, type SessionRecord } from './rooms';
+import { RoomManager, personalize, type Outcome, type Result, type RoundRecord, type ServerRoomState, type SessionRecord } from './rooms';
 
 /** Per-connection data the server keeps on each socket. */
 interface SocketData {
@@ -47,6 +47,8 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
   const startingDeadlineTimers = new Map<string, ScheduledTimer>(); // the safety net of the loading step (STARTING_MAX_MS)
   const rouletteTimers = new Map<string, ScheduledTimer>();
   const teamStartTimers = new Map<string, ScheduledTimer>();
+  const openingTimers = new Map<string, ScheduledTimer>(); // the main game's opening sequence
+  const turnTimers = new Map<string, ScheduledTimer>(); // the active player's turn (60 s)
   // Slowing down abuse (each keyed by the connection's network address, which a guest can't just change by making a new name):
   const wrongPasswords = new AttemptLimiter(8, 5 * 60_000); // wrong room passwords: 8 in 5 minutes
   const roomsMade = new AttemptLimiter(6, 10 * 60_000); // rooms created: 6 in 10 minutes
@@ -74,7 +76,7 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
   }
 
   // Broadcast the room to everyone in it, then make sure the right timers exist for its phase.
-  function publish(state: RoomState) {
+  function publish(state: ServerRoomState) {
     // Bets are private, so everyone gets their OWN copy of the state (see `personalize`) instead of one shared broadcast.
     for (const socketId of io.sockets.adapter.rooms.get(state.code) ?? []) {
       const member = io.sockets.sockets.get(socketId);
@@ -91,6 +93,14 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
     syncTimer(teamStartTimers, state.code, state.phase === 'teams' ? state.teamCountdownEndsAt : null, (endsAt) => {
       const started = rooms.finishTeamCountdown(state.code, endsAt);
       if (started) publish(started); // the team step's countdown ended: the round begins
+    });
+    syncTimer(openingTimers, state.code, state.phase === 'opening' ? state.openingEndsAt : null, (endsAt) => {
+      const started = rooms.finishOpening(state.code, endsAt);
+      if (started) publish(started); // the opening is over: the first turn starts
+    });
+    syncTimer(turnTimers, state.code, state.phase === 'turns' ? (state.mainState?.turnEndsAt ?? null) : null, (endsAt) => {
+      const next = rooms.expireMainTurn(state.code, endsAt);
+      if (next) publish(next); // the active player ran out of time: they draw a card if they can and the turn passes
     });
     syncTimer(startingTimers, state.code, state.phase === 'starting' ? state.startingEndsAt : null, (endsAt) => {
       const started = rooms.finishStarting(state.code, endsAt);
@@ -115,7 +125,7 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
   }
 
   function clearTimers(code: string) {
-    for (const timers of [countdownTimers, rouletteTimers, teamStartTimers, startingTimers, startingDeadlineTimers, roundTimers, finishTimers, resultsTimers]) syncTimer(timers, code, null, () => {});
+    for (const timers of [countdownTimers, rouletteTimers, teamStartTimers, openingTimers, turnTimers, startingTimers, startingDeadlineTimers, roundTimers, finishTimers, resultsTimers]) syncTimer(timers, code, null, () => {});
   }
 
   function publishOutcome({ room, round, rounds, session }: Outcome) {
@@ -254,6 +264,20 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
       ack({ ok: true, data: rooms.list() });
     });
     socket.on('room:leave', leave);
+    socket.on('main:action', (action, ack) => command(rooms.mainAction(player.id, action && typeof action === 'object' ? action : ({} as never)), ack));
+    socket.on('main:new-game', (ack) => command(rooms.newMatch(player.id), ack));
+    // Host only: remove another player. Their connection leaves the room first (so they are not sent the state that shows them gone), then they are told.
+    socket.on('room:kick', async (targetId, ack) => {
+      const check = rooms.canKick(player.id, String(targetId));
+      if (!check.ok) return typeof ack === 'function' && ack(check);
+      const target = connections.get(String(targetId));
+      const timer = graceTimers.get(String(targetId));
+      if (timer) { clearTimeout(timer); graceTimers.delete(String(targetId)); }
+      if (target) { target.leave(socket.data.roomCode ?? ''); target.data.roomCode = undefined; }
+      removeFromRoom(String(targetId));
+      target?.emit('room:kicked');
+      if (typeof ack === 'function') ack({ ok: true, data: null });
+    });
     socket.on('session:end', (ack) => command(rooms.endSession(player.id), ack));
     socket.on('room:settings', (settings, ack) => {
       command(rooms.setSettings(player.id, settings && typeof settings === 'object' ? settings : {}), ack);

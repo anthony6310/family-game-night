@@ -2,6 +2,7 @@ import type { TerrainFeature } from './terrain';
 import type { SantaLobParams } from './santaThrow';
 import type { GameId } from './games';
 import type { CreatureKind, FishKind } from './config';
+import type { MainGameAction, MainGameError, MainGameView } from './mainGame/types';
 
 /**
  * The Socket.io contract between phones and server. Both sides import these types, so
@@ -46,9 +47,15 @@ export const RANDOM_GAME = 'random';
  * 'teams'     (only when the Random tile landed on a TEAM game) the round pauses so the players can manage the teams; the host starts it (no Ready step)
  * 'starting'  the flash step (like a loading screen): the screen flashes and fades to a plain page, and the round begins almost at the end of the
  *             flash (see START_FLASH_* in config.ts). Nobody can play yet.
+ * 'opening'   (main game) the match is being set up: a short sequence before the first turn (a placeholder until MVP 6)
+ * 'turns'     (main game) the players take their turns, one at a time (`RoomState.main`)
+ * 'leaderboard' (main game) someone completed their recipe: the match is over (a placeholder until MVP 9); the host starts a new game or closes the room
  * 'session-over' the host ended the session (or the room emptied): the player with the most wins is crowned
  */
-export type RoomPhase = 'lobby' | 'countdown' | 'roulette' | 'teams' | 'starting' | 'playing' | 'finish' | 'results' | 'session-over';
+export type RoomPhase = 'lobby' | 'countdown' | 'roulette' | 'teams' | 'starting' | 'playing' | 'finish' | 'results' | 'opening' | 'turns' | 'leaderboard' | 'session-over';
+
+/** 'main': the main game (the real flow). 'arcade': the old flow (the host picks a mini-game, everyone readies up, it runs, back to the lobby), kept for the tests and for developing mini-games (server option `arcade`, env ARCADE=1). */
+export type RoomMode = 'main' | 'arcade';
 
 /**
  * What a phone may send during a round. The server decides what it actually means.
@@ -481,6 +488,11 @@ export interface RoundResult {
 
 /** Everything a phone needs to draw the lobby. The server sends a fresh copy on every change. */
 export interface RoomState {
+  mode: RoomMode;
+  /** The main game as THIS player may see it (their own hand and recipe, everyone's bowls): null in the lobby and in the arcade flow. The server cuts it per player (`personalize`). */
+  main: MainGameView | null;
+  /** Server clock when the opening sequence ends and the first turn starts, or null. */
+  openingEndsAt: number | null;
   code: string;
   name: string; // what the room is called in the list
   hasPassword: boolean; // (the password itself never leaves the server)
@@ -547,7 +559,8 @@ export type RoomError =
   | 'NO_GAME_SELECTED'
   | 'TEAMS_LOCKED' // the host has turned team swapping off
   | 'NOT_A_TEAM_GAME'
-  | 'TEAMS_NOT_FILLED'; // the team step: each team needs a player before the host can start
+  | 'TEAMS_NOT_FILLED' // the team step: each team needs a player before the host can start
+  | MainGameError; // the main game refused an action (not your turn, no action points, hand full, ...)
 
 /** Reply shape for events that expect an answer (Socket.io "acknowledgements"). */
 export type Ack<T> = { ok: true; data: T } | { ok: false; error: RoomError };
@@ -599,6 +612,12 @@ export interface ClientToServerEvents {
   /** The list of rooms anyone can try to join. */
   'rooms:list': (ack: (res: Ack<RoomListing[]>) => void) => void;
   'room:leave': () => void;
+  /** The main game: do something on your turn (draw, play or discard a card, end the turn). The server decides; the reply is the reason it was refused, if it was. */
+  'main:action': (action: MainGameAction, ack?: (res: Ack<null>) => void) => void;
+  /** Host only: remove another player from the room (in the lobby or in a match). They are told (`room:kicked`) and may join again while the room is in the lobby. */
+  'room:kick': (playerId: string, ack?: (res: Ack<null>) => void) => void;
+  /** Host only, on the leaderboard: start over in the same room (back to the lobby, the match forgotten). */
+  'main:new-game': (ack?: (res: Ack<null>) => void) => void;
   /** The team step (the Random tile landed on a team game), host only: the teams are set, start the round. */
   'room:start-teams': (ack?: (res: Ack<null>) => void) => void;
   /** The team step, host only: cancel the start countdown. */
@@ -638,6 +657,8 @@ export interface ServerToClientEvents {
   'session:replaced': () => void;
   /** The host closed the room: everyone has been removed from it. */
   'room:closed': () => void;
+  /** The host removed you from the room. */
+  'room:kicked': () => void;
   /**
    * A live snapshot of a continuous game (e.g. Snowball), sent many times a second as "volatile"
    * (a phone on a bad connection just skips the ones it can't take). Carries the server clock too.

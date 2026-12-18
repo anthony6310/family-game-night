@@ -11,7 +11,7 @@ const player = (id: string): Player => ({ id, name: id, avatarUrl: null });
 
 /** A room of `n` players with fishing picked, everyone ready: returns the manager, the code and the countdown's end time. */
 function ready(options: ConstructorParameters<typeof RoomManager>[0], n = 2) {
-  const rooms = new RoomManager(options);
+  const rooms = new RoomManager({ arcade: true, ...options });
   const made = rooms.create(player('a'));
   if (!made.ok) throw new Error('create failed');
   const code = made.room.code;
@@ -79,7 +79,7 @@ check('config: the safety net is longer than the minimum', STARTING_MAX_MS > STA
   const { rooms, code, countdownEndsAt } = ready({ countdownMs: 0, startingMs: 100, startingMaxMs: 2000 }, 3);
   const s = rooms.finishCountdown(code, countdownEndsAt)!;
   check('the step carries a deadline (the safety net), later than the minimum', s.startingDeadline !== null && s.startingEndsAt !== null && s.startingDeadline > s.startingEndsAt);
-  check('nobody can report loaded unless the room is in the starting step', (() => { const r = new RoomManager({ countdownMs: 0 }); const m = r.create(player('x')); return m.ok && !r.setLoaded('x').ok; })());
+  check('nobody can report loaded unless the room is in the starting step', (() => { const r = new RoomManager({ arcade: true, countdownMs: 0 }); const m = r.create(player('x')); return m.ok && !r.setLoaded('x').ok; })());
   rooms.setLoaded('a'); rooms.setLoaded('b');
   check('minimum over but one phone is still loading: the round does NOT start', rooms.finishStarting(code, s.startingEndsAt!) === null && rooms.stateOf(code)!.phase === 'starting');
   check('...it keeps waiting (the minimum timer is spent, the deadline remains)', rooms.stateOf(code)!.startingEndsAt === null && rooms.stateOf(code)!.startingDeadline === s.startingDeadline);

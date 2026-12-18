@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ACTIVE_GAMES, TEAM_IDS, getGame, type GameId, type RoomState } from '@fgn/shared';
+import { ACTIVE_GAMES, MIN_MAIN_PLAYERS, TEAM_IDS, getGame, type GameId, type RoomState } from '@fgn/shared';
 import { Avatar } from '../Avatar';
 import { ColorPicker } from '../ColorPicker';
 import { Countdown } from '../Countdown';
@@ -32,7 +32,7 @@ interface Props {
  * Team (team games), Me (color, play or watch, and a spectator's bet), Scores (the full list and the wins) and Room (the host's settings; Leave).
  */
 export function LobbyHub({ room, selfId, serverNow, error, images, run, onLeave, initialSheet = null }: Props & { initialSheet?: SheetName | null }) {
-  const { updateSettings, setReady, setColor, setTeam, endSession, closeRoom } = useRoom();
+  const { updateSettings, setReady, setColor, setTeam, endSession, closeRoom, kick } = useRoom();
   const [open, setOpen] = useState<SheetName | null>(initialSheet);
   const close = () => setOpen(null);
 
@@ -44,7 +44,8 @@ export function LobbyHub({ room, selfId, serverNow, error, images, run, onLeave,
   const teamsFilled = lone ? playing.length >= 2 : TEAM_IDS.every((t) => playing.some((p) => room.teams[p.id] === t));
   const amReady = selfId !== null && room.readyIds.includes(selfId);
   const waitingOn = room.players.filter((p) => !room.readyIds.includes(p.id)).length; // EVERYONE readies up, spectators too (they choose bets)
-  const hasGame = Boolean(game) || room.settings.random;
+  const mainMode = room.mode === 'main'; // (the main game: there is no mini-game to pick, they come by themselves between rounds)
+  const hasGame = mainMode || Boolean(game) || room.settings.random;
 
   // The status line explains exactly why the round hasn't started yet.
   let status = '';
@@ -52,6 +53,7 @@ export function LobbyHub({ room, selfId, serverNow, error, images, run, onLeave,
   else if (game && playing.length < game.minPlayers) status = `Waiting for more players (need ${game.minPlayers}).`;
   else if (teamGame && !teamsFilled) status = 'A team game needs at least one player on each team.';
   else if (waitingOn > 0) status = `Waiting for ${waitingOn} ${waitingOn === 1 ? 'player' : 'players'} to ready up…`;
+  if (mainMode) status = playing.length < MIN_MAIN_PLAYERS ? `Waiting for more players (need ${MIN_MAIN_PLAYERS}).` : waitingOn > 0 ? `Waiting for ${waitingOn} ${waitingOn === 1 ? 'player' : 'players'} to ready up…` : '';
 
   // The checklist: only the steps that still need something from me. The team chip (a team game and I am playing) opens the Teams menu; the Ready chip is just the state of my Ready.
   const showTeamChip = teamGame && !lone;
@@ -68,7 +70,9 @@ export function LobbyHub({ room, selfId, serverNow, error, images, run, onLeave,
 
       <PlayersStrip room={room} selfId={selfId} onOpen={() => setOpen('scores')} />
 
-      <GameHero room={room} isHost={isHost} images={images} onChange={() => setOpen('game')} />
+      {mainMode
+        ? <section className="main-intro"><h2>The main game</h2><p className="muted">Everyone gets a secret recipe. Collect its ingredients and play them to win. A mini-game runs after every round.</p></section>
+        : <GameHero room={room} isHost={isHost} images={images} onChange={() => setOpen('game')} />}
 
       <ul className="hub-steps" aria-label="What is left to do">
         {showTeamChip && (
@@ -86,7 +90,7 @@ export function LobbyHub({ room, selfId, serverNow, error, images, run, onLeave,
       </button>
 
       <nav className="hub-bar" aria-label="Lobby menus">
-        {isHost && <button onClick={() => setOpen('game')}>Game</button>}
+        {isHost && !mainMode && <button onClick={() => setOpen('game')}>Game</button>}
         {teamGame && !lone && <button onClick={() => setOpen('team')}>Team</button>}
         <button onClick={() => setOpen('me')}>Me</button>
         <button onClick={() => setOpen('scores')}>Scores</button>
@@ -152,7 +156,7 @@ export function LobbyHub({ room, selfId, serverNow, error, images, run, onLeave,
 
       {open === 'room' && (
         <Sheet title="Room" onClose={close}>
-          <RoomSheet room={room} isHost={isHost} onSettings={(change) => run(updateSettings(change))}
+          <RoomSheet room={room} isHost={isHost} selfId={selfId} onKick={(id) => run(kick(id))} onSettings={(change) => run(updateSettings(change))}
             onEndSession={() => { void run(endSession()); close(); }} onClose={() => { void run(closeRoom()); close(); }} onLeave={onLeave} />
         </Sheet>
       )}

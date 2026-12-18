@@ -16,7 +16,7 @@ const check = (name: string, ok: boolean) => {
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const httpServer = createGameServer('http://localhost:5173', { countdownMs: 50, roundMs: 5000, finishMs: 50, resultsMs: 60_000, reconnectGraceMs: 0 });
+const httpServer = createGameServer('http://localhost:5173', { arcade: true, countdownMs: 50, roundMs: 5000, finishMs: 50, resultsMs: 60_000, reconnectGraceMs: 0 });
 await new Promise<void>((r) => httpServer.listen(0, r));
 const serverUrl = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
 

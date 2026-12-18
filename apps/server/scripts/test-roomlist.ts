@@ -17,7 +17,7 @@ const made = (r: ReturnType<RoomManager['create']>) => { if (!r.ok) throw new Er
 // ---- names ----
 check('the default room name is "Game Room"', DEFAULT_ROOM_NAME === 'Game Room');
 {
-  const rooms = new RoomManager({ countdownMs: 0 });
+  const rooms = new RoomManager({ arcade: true, countdownMs: 0 });
   const plain = rooms.create(player('a'));
   check('a room made with no options is called "Game Room" and has no password', plain.ok && plain.room.name === 'Game Room' && !plain.room.hasPassword);
   const named = rooms.create(player('b'), { name: '  Grandma\'s   place  ' });
@@ -30,7 +30,7 @@ check('the default room name is "Game Room"', DEFAULT_ROOM_NAME === 'Game Room')
 
 // ---- passwords ----
 {
-  const rooms = new RoomManager({ countdownMs: 0 });
+  const rooms = new RoomManager({ arcade: true, countdownMs: 0 });
   const code = made(rooms.create(player('host'), { name: 'Secret', password: 'hunter2' }));
   const state = rooms.stateOf(code)!;
   check('a room with a password says so', state.hasPassword === true);
@@ -45,7 +45,7 @@ check('the default room name is "Game Room"', DEFAULT_ROOM_NAME === 'Game Room')
 }
 {
   // guessing is slowed down: too many wrong passwords on one room and even the right one is refused for a while
-  const rooms = new RoomManager({ countdownMs: 0 });
+  const rooms = new RoomManager({ arcade: true, countdownMs: 0 });
   const code = made(rooms.create(player('host'), { password: 'right' }));
   for (let i = 0; i < 12; i++) rooms.join(code, player(`g${i}`), 'wrong');
   check('after 12 wrong guesses the room refuses more attempts for a minute', err(rooms.join(code, player('late'), 'right')) === 'TOO_MANY_ATTEMPTS');
@@ -53,7 +53,7 @@ check('the default room name is "Game Room"', DEFAULT_ROOM_NAME === 'Game Room')
 
 // ---- the list ----
 {
-  const rooms = new RoomManager({ countdownMs: 0 });
+  const rooms = new RoomManager({ arcade: true, countdownMs: 0 });
   const a = made(rooms.create(player('hostA'), { name: 'First', password: 'pw' }));
   const b = made(rooms.create(player('hostB'), { name: 'Second' }));
   rooms.setSettings('hostB', { gameId: 'fishing' });
@@ -72,7 +72,7 @@ check('the default room name is "Game Room"', DEFAULT_ROOM_NAME === 'Game Room')
 
 // ---- the host changes the name and password ----
 {
-  const rooms = new RoomManager({ countdownMs: 0 });
+  const rooms = new RoomManager({ arcade: true, countdownMs: 0 });
   const code = made(rooms.create(player('host')));
   rooms.join(code, player('guest'));
   check('the host can rename the room', rooms.setSettings('host', { name: 'Friday Night' }).ok && rooms.stateOf(code)!.name === 'Friday Night');
@@ -86,14 +86,14 @@ check('the default room name is "Game Room"', DEFAULT_ROOM_NAME === 'Game Room')
 
 // ---- the cap on rooms ----
 {
-  const rooms = new RoomManager({ countdownMs: 0 });
+  const rooms = new RoomManager({ arcade: true, countdownMs: 0 });
   for (let i = 0; i < MAX_ROOMS; i++) rooms.create(player(`h${i}`));
   check(`the server holds at most ${MAX_ROOMS} rooms`, err(rooms.create(player('one-more'))) === 'TOO_MANY_ROOMS');
 }
 
 // ---- over real sockets: the list, and the rate limits ----
 type Client = Socket<ServerToClientEvents, ClientToServerEvents>;
-const httpServer = createGameServer('http://localhost:5173', { countdownMs: 50, onRound: () => {}, onSession: () => {} });
+const httpServer = createGameServer('http://localhost:5173', { arcade: true, countdownMs: 50, onRound: () => {}, onSession: () => {} });
 await new Promise<void>((r) => httpServer.listen(0, r));
 const url = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
 const sockets: Client[] = [];

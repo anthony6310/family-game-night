@@ -21,6 +21,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const saved: RoundRecord[] = [];
 const httpServer = createGameServer('http://localhost:5173', {
+  arcade: true,
   countdownMs: 100, snowballMs: 1500, finishMs: 50, resultsMs: 60_000, onRound: (r) => saved.push(r), onSession: () => {},
 });
 await new Promise<void>((r) => httpServer.listen(0, r));

@@ -58,7 +58,7 @@ const INTRO = (GAME_INTRO_HOLD_SECONDS + GAME_INTRO_COUNT_SECONDS) * 1000;
 const player = (id: string): Player => ({ id, name: id, avatarUrl: null });
 /** A room of `n` players, everyone ready, run by hand (no timers here) into the 'starting' step with its minimum time already over. */
 function loading(n: number, gameId: 'tap-race' | 'roach-hunt' | 'snowball' = 'tap-race') {
-  const rooms = new RoomManager({ countdownMs: 5, startingMs: 1, introMs: INTRO });
+  const rooms = new RoomManager({ arcade: true, countdownMs: 5, startingMs: 1, introMs: INTRO });
   const made = rooms.create(player('a'));
   if (!made.ok) throw new Error('create failed');
   const code = made.room.code;
@@ -125,7 +125,7 @@ const end = (s: { game: unknown }) => (s.game as { endsAt: number }).endsAt;
   check('...and the lone player leaving while it loads calls the round off', s.phase === 'lobby' && s.game === null);
 }
 {
-  const rooms = new RoomManager({ countdownMs: 5 }); // (no flash step, as in every other test: no wait)
+  const rooms = new RoomManager({ arcade: true, countdownMs: 5 }); // (no flash step, as in every other test: no wait)
   const made = rooms.create(player('a')); if (!made.ok) throw new Error('x');
   rooms.join(made.room.code, player('b')); rooms.setSettings('a', { gameId: 'tap-race' });
   rooms.setReady('a', true); const r = rooms.setReady('b', true);

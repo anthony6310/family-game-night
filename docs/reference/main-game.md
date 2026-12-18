@@ -2,7 +2,7 @@
 
 A hidden-objective cooking card game that wraps the mini-games. Every player is secretly given a recipe (5 ingredients). On your turn you spend action points to draw, play or discard ingredient cards (you can only play an ingredient your recipe still needs) (and, from MVP 8, trade and shop). Playing an ingredient puts it into your bowl, which everyone can see. You win by playing the last ingredient of your recipe. After every full round of turns a random mini-game runs and pays VP (the currency for trading and the shop), then the next round starts in the same order.
 
-**Status:** only the rules engine exists so far (MVP 3 of the main game migration, `docs/mvps/main-game/`, which is temporary). The room does not run it yet (MVP 4), there is no screen (MVP 6 onwards). Sections marked *planned* describe agreed design that is not built.
+**Status:** the rules engine (MVP 3) and the room that runs it (MVP 4: lobby, countdown, a placeholder opening, turns, the leaderboard, Leave / kick) exist; the screen is a plain placeholder (`apps/web/src/components/MainGamePlaceholder.tsx`, replaced by the 3D table in MVP 7). Mini-games between rounds are not in yet (MVP 5): a completed round just starts the next. Plan: `docs/mvps/main-game/` (temporary). Sections marked *planned* describe agreed design that is not built.
 
 ## Where it lives
 
@@ -30,6 +30,16 @@ A hidden-objective cooking card game that wraps the mini-games. Every player is 
 - **VP** (`addVp`): the engine holds each player's VP and never lets it go below 0. How VP are earned and spent is MVP 5 and MVP 8.
 - **Standings** (`standings`): everyone's recipe, matched and needed ingredients, most matched first (ties keep the turn order). This is the leaderboard of MVP 9.
 - **Planned (not built)**: trading (both players see both offers, both accept, the active player pays 1 point; declining or cancelling is free), the shop (+1 action, an extra card play without spending a point, swap a card with another player), the mini-game event and its VP payout, the win sequence and leaderboard.
+
+## In the room (MVP 4)
+
+- A room is in `main` mode by default (`RoomState.mode`); the old flow is `arcade` mode (tests and mini-game development only).
+- Flow: lobby (2 to 8 players, everyone ready; no game to pick) -> countdown -> `opening` (placeholder, `OPENING_SECONDS`) -> `turns` -> `leaderboard` when someone completes their recipe (host: New game, or Close room) -> lobby. The host can end a match early (back to the lobby).
+- Code: the "the main game" section of `apps/server/src/rooms.ts`, sockets in `apps/server/src/sockets.ts` (`main:action`, `main:new-game`, `room:kick`, and the `openingTimers` / `turnTimers`). Players act with `main:action` (draw, play, discard, endTurn); a refused action is acked with the engine's reason (`NOT_YOUR_TURN`, `HAND_FULL`, `NOT_NEEDED`, ...).
+- **Turns:** the active player's 60 s timer is a server timer; when it runs out they draw a card (if they can) and the turn passes. A player whose phone is offline has their turn passed at once (they keep seat and cards; after the 5 minute grace they leave). When everyone has had a turn the next round starts by itself.
+- **Leaving and kicking:** the Leave button, or the host's Remove button (`room:kick`). Both run the engine's `removePlayer` (hand and bowl onto the discard pile, turn passes); with fewer than 2 players left the match ends and the room goes back to the lobby. A kicked player is told and may join again while the room is in the lobby. Nobody can join while a match is running (`GAME_IN_PROGRESS`); the room list shows it as "Playing now".
+- **Privacy:** the server keeps the whole `MainGameState` in `ServerRoomState.mainState`; `personalize()` gives each socket its own `main` view and drops `mainState`. A socket test checks that no socket is ever sent another player's hand or recipe before the end.
+- Tests: `npm run test:main-room -w @fgn/server` (room logic, no sockets) and `npm run test:main-net -w @fgn/server` (real sockets: a whole match played from what each socket sees, a new game, a host kick, a dropped connection that comes back).
 
 ## State and privacy
 

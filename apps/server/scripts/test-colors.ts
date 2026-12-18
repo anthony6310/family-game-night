@@ -10,7 +10,7 @@ const check = (name: string, ok: boolean) => { if (!ok) failures++; console.log(
 const player = (id: string): Player => ({ id, name: id, avatarUrl: null });
 const errorOf = (r: { ok: boolean; error?: string }) => (r.ok ? 'none' : r.error);
 
-const rooms = new RoomManager({ countdownMs: 0, roundMs: 10_000, finishMs: 0, resultsMs: 0 });
+const rooms = new RoomManager({ arcade: true, countdownMs: 0, roundMs: 10_000, finishMs: 0, resultsMs: 0 });
 const made = rooms.create(player('A'));
 if (!made.ok) throw new Error('create failed');
 const code = made.room.code;
@@ -42,7 +42,7 @@ check('colors cannot be changed once a round has started', errorOf(rooms.setColo
 check('and they are unchanged by the round', colors().A === PLAYER_COLORS[0] && colors().B === PLAYER_COLORS[10]);
 
 // a full room (MAX_PLAYERS people)
-const full = new RoomManager();
+const full = new RoomManager({ arcade: true });
 const f = full.create(player('p0'));
 if (!f.ok) throw new Error('create failed');
 for (let i = 1; i < MAX_PLAYERS; i++) full.join(f.room.code, player(`p${i}`));

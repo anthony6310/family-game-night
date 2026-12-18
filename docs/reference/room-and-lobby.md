@@ -22,7 +22,18 @@ How a room works from joining to leaving: the server's state machine, its timers
 
 ## Phases
 
-`RoomPhase`: `lobby`, `countdown`, `roulette`, `teams`, `starting`, `playing`, `finish`, `results`, `session-over`.
+`RoomPhase`: `lobby`, `countdown`, `roulette`, `teams`, `starting`, `playing`, `finish`, `results`, `session-over` (the mini-game phases), and `opening`, `turns`, `leaderboard` (the main game).
+
+**Two modes** (`RoomState.mode`, chosen when the server starts: `RoomManager` option `arcade`, env `ARCADE=1` on the dev server). `main` (the default): the room runs the main game. `arcade`: the old flow, where the host picks a mini-game, everyone readies up and it runs; kept for the tests (every old test passes `arcade: true`) and for developing mini-games.
+
+Main game flow (MVP 4; the mini-game between rounds arrives in MVP 5):
+
+```
+lobby --(2+ players, everyone ready)--> countdown (3 s) --> opening (placeholder, 4 s) --> turns --(someone completes their recipe)--> leaderboard --(host: new game)--> lobby
+                      turns: a full round of turns --> the next round starts by itself (MVP 5: a mini-game first)
+```
+
+Arcade flow:
 
 ```
 lobby --(everyone ready, game or Random set)--> countdown (3 s)
@@ -37,12 +48,14 @@ lobby --(host: End session)--> session-over --(host: Start new / Close)--> lobby
 - `beginStarting` creates the round (provisional clock) and `beginPlay` sets the real clock; details in `mini-game-pipeline.md`.
 - `endRound` / `endTeamRound` decide the result, increment `wins`, and enter `finish`; `finishFinish` -> `results`; `finishResults` -> `advanceAfterResults` -> `toLobby`.
 - `toLobby` resets per-round state; Random stays selected and rolls again.
-- Host actions: pick game and settings, `returnToLobby` (abort a round or skip results), `endSession`, `reset` (new session in the same room), `close`.
+- Host actions: pick game and settings (arcade only), `returnToLobby` (abort a round, skip results, or end a match early), `endSession`, `reset` (new session in the same room), `close` (also from the leaderboard), `newMatch` (from the leaderboard), `kick`.
+- **The main game in the room** (`rooms.ts`, section "the main game"): `Room.main` is the engine's `MainGameState` (see `main-game.md`). `beginMatch` (after the countdown) makes it, `finishOpening` starts the turns, `mainAction` applies a player's action, `expireMainTurn` is the turn timer (`syncTimer(turnTimers, ...)` keyed on `main.turnEndsAt`, same stale guard), `settleTurns` keeps turns moving (starts the next round, passes the turn of an offline player, bounded so a room of offline players cannot loop), `afterMatchLeave` removes a leaver from the match and ends it with fewer than `MIN_MAIN_PLAYERS` (2). The room state the server keeps is `ServerRoomState` (the public `RoomState` plus `mainState`, everyone's hands and recipes); `personalize(state, playerId)` turns it into the `RoomState` for one player, with `main` = that player's `MainGameView`, and drops `mainState`. **Everything broadcast must go through `personalize`.**
+- **Leaving is explicit**: the Leave button, or the host's kick (`room:kick`: the sockets layer takes the target's connection out of the room, removes them like a leaver, and tells them with `room:kicked`; they may join again while the room is in the lobby). A dropped connection is not a leave (below).
 - A leaver: removed from the room; before the round starts too few players calls the round off (`abortRound`); mid-round the engine's `removePlayer` runs and too few players aborts. The host role passes to whoever joined earliest.
 
 ## People in a room (today)
 
-- **Everyone plays.** A room holds `MAX_PLAYERS` (8) people and every one of them is a player: there are no spectators, no betting and no underdog (removed in MVP 2 of the main game migration). A room that is in the middle of a round (`teams`, `roulette`, `starting`, `playing`, `finish`) cannot be joined (`GAME_IN_PROGRESS`); joining in the lobby, countdown, results and session-over steps is fine. A player who was already in comes back with `room:rejoin`, which is not a join. The room list shows these rooms as "Playing now" with Join disabled.
+- **Everyone plays.** A room holds `MAX_PLAYERS` (8) people and every one of them is a player: there are no spectators, no betting and no underdog (removed in MVP 2 of the main game migration). A room that is in the middle of a round or a match (`teams`, `roulette`, `starting`, `playing`, `finish`, `opening`, `turns`) cannot be joined (`GAME_IN_PROGRESS`); joining in the lobby, countdown, results and session-over steps is fine. A player who was already in comes back with `room:rejoin`, which is not a join. The room list shows these rooms as "Playing now" with Join disabled.
 - **Colors:** each member has a unique color from `PLAYER_COLORS` (16), the first free one on joining, changeable in the lobby (`setColor`); the same color in every game.
 - **Teams:** every member gets a team on joining (balanced, random); swappable only when the host turns `teamSwap` on.
 - **Score:** `wins` per player id for the session (rounds won). The session winner is whoever has most; `roster` keeps people who left so their wins still count.
@@ -50,7 +63,7 @@ lobby --(host: End session)--> session-over --(host: Start new / Close)--> lobby
 
 ## Staying the same player (reconnect)
 
-- A dropped connection does not remove a player. `setOffline` holds the seat for `RECONNECT_GRACE_SECONDS` (30 s today); others see "reconnecting"; the dropped player is un-readied; their character stands still in a round. If they do not return, `leave` runs as if they pressed Leave.
+- A dropped connection does not remove a player. `setOffline` holds the seat for `RECONNECT_GRACE_SECONDS` (5 minutes since MVP 4; it was 30 s); others see "reconnecting"; the dropped player is un-readied; their character stands still in a round. If they do not return, `leave` runs as if they pressed Leave.
 - The phone sends `room:rejoin` on every connect while it holds a seat. A connection takes over a seat only when it **claims** it (create, join, rejoin); the old one gets `session:replaced`. A closed tab stays closed until the player chooses "Use this tab instead". Detail: `GAME_RULES.md` rule 15. Test: `test:reconnect`.
 - Server clock: phones estimate the server's clock (`ClockSync`, pinging every 2 s, plus the stamp on every message) and **all shared timing is drawn from that clock**, never the phone's.
 

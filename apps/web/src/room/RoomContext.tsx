@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { io, type Socket } from 'socket.io-client';
 import {
   avatarIdOfUrl, type Ack, type ClientToServerEvents, type CreateRoomOptions, type GameAction, type GameId, type JoinResult, type RoomError, type RoomListing, type RoomState,
-  type ProfileChange, type ServerToClientEvents, type TeamId,
+  type MainGameAction, type ProfileChange, type ServerToClientEvents, type TeamId,
 } from '@fgn/shared';
 import { useAuth } from '../auth/AuthContext';
 import { ClockSync } from '../lib/clockSync';
@@ -24,6 +24,17 @@ const ERROR_TEXT: Record<RoomError, string> = {
   ROOM_FULL: 'That room is full.',
   COLOR_TAKEN: 'Someone else already has that color.',
   INVALID_COLOR: "That isn't one of the colors.",
+  MATCH_OVER: 'The match is over.',
+  ROUND_COMPLETE: 'Everyone has had a turn this round: wait for the next one.',
+  NOT_A_PLAYER: "You're not in this match.",
+  NOT_YOUR_TURN: "It isn't your turn.",
+  NO_ACTION_POINTS: 'You have no action points left: end your turn.',
+  HAND_FULL: 'Your hand is full: play or discard a card first.',
+  NOTHING_TO_DRAW: 'There is nothing left to draw.',
+  NO_SUCH_CARD: "You don't have that card.",
+  NOT_NEEDED: 'Your recipe does not need that ingredient (you can discard it).',
+  BAD_ACTION: "That isn't something you can do.",
+  NOT_EXPIRED: 'That turn has not run out yet.',
   INVALID_PROFILE: 'That name or picture is not allowed. Use a name with at least one letter and pick one of the pictures.',
   ALREADY_IN_ROOM: "You're already in a room (maybe in another tab).",
   GAME_IN_PROGRESS: 'That room is in the middle of a game. Try again when it is back in the lobby.',
@@ -59,6 +70,12 @@ interface RoomContextValue {
   /** The team step, host only: cancel the start countdown. */
   cancelTeamStart: () => Promise<string | null>;
   leaveRoom: () => void;
+  /** The main game: do something on your turn (draw, play or discard a card, end the turn). */
+  mainAction: (action: MainGameAction) => Promise<string | null>;
+  /** Host: remove another player from the room. */
+  kick: (playerId: string) => Promise<string | null>;
+  /** Host, on the leaderboard: start over in the same room. */
+  newMatch: () => Promise<string | null>;
   /** Host, step 1: lock in how many rounds the session lasts (once per session). */
   endSession: () => Promise<string | null>;
   /** Host, step 2: pick the game. */
@@ -144,6 +161,12 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       socket.on('game:view', (view, serverTime) => {
         clock.current.update(serverTime);
         setRoom((prev) => (prev && prev.phase === 'playing' ? { ...prev, game: view, serverTime } : prev));
+      });
+      socket.on('room:kicked', () => {
+        inRoomRef.current = false;
+        setRoom(null);
+        setSelfId(null);
+        setNotice('The host removed you from the room.');
       });
       socket.on('room:closed', () => {
         setRoom(null);
@@ -256,6 +279,9 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       });
       socket.connect();
     }),
+    mainAction: (action) => command((s, ack) => s.emit('main:action', action, ack)),
+    kick: (playerId) => command((s, ack) => s.emit('room:kick', playerId, ack)),
+    newMatch: () => command((s, ack) => s.emit('main:new-game', ack)),
     setColor: (color) => command((s, ack) => s.emit('player:color', color, ack)),
     setProfile: (change) => command((s, ack) => s.emit('player:profile', change, ack)),
     setTeam: (team) => command((s, ack) => s.emit('player:team', team, ack)),

@@ -10,7 +10,7 @@ const check = (name: string, ok: boolean) => { if (!ok) failures++; console.log(
 const player = (id: string): Player => ({ id, name: id, avatarUrl: null });
 
 function setup(ids: string[]) {
-  const rooms = new RoomManager({ countdownMs: 0, roundMs: 10_000, finishMs: 0, resultsMs: 0, startingMs: 0, introMs: 0, forceRandom: null } as never);
+  const rooms = new RoomManager({ arcade: true, countdownMs: 0, roundMs: 10_000, finishMs: 0, resultsMs: 0, startingMs: 0, introMs: 0, forceRandom: null } as never);
   const made = rooms.create(player(ids[0]));
   if (!made.ok) throw new Error('create failed');
   const code = made.room.code;

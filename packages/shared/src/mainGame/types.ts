@@ -13,6 +13,8 @@ export const TRADE_SECONDS = 90; // a trade table that is left open this long ca
 export const BRIEFING_SECONDS = 60; // the pre-game step before a mini-game readies everyone by itself after this long (MVP 5)
 /** The numbers a match is played with. A match gets a copy (`defaultRules()`), so the simulator can try other numbers without touching these constants. */
 export interface MainGameRules { actionPoints: number; startHand: number; handLimit: number; turnSeconds: number; extraCopies: number }
+export const MIN_MAIN_PLAYERS = 2; // a match needs at least this many people (it ends if fewer are left)
+export const OPENING_SECONDS = 4; // the placeholder opening sequence before the first turn (MVP 6 makes it the real one)
 export const MAIN_GAME_LOG_SIZE = 30; // how many public events the view carries
 
 /** VP (victory points) paid after a mini-game, and what the shop sells (MVP 5 and MVP 8 use these). */

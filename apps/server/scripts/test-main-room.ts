@@ -1,0 +1,203 @@
+/**
+ * The main game inside a room (RoomManager only, no sockets):  npm run test:main-room -w @fgn/server
+ * Lobby and countdown into a match, the opening, turns, rounds, timers, offline players, leaving, kicking, winning, the leaderboard, and what each player is sent.
+ */
+import { HAND_LIMIT, MIN_MAIN_PLAYERS, getRecipe, type MainGameAction, type Player } from '@fgn/shared';
+import { RoomManager, personalize, type ServerRoomState } from '../src/rooms';
+import { activePlayer, type MainGameState } from '../src/mainGame/engine';
+
+let failures = 0;
+const check = (name: string, ok: boolean) => { if (!ok) failures++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); };
+const player = (id: string): Player => ({ id, name: id, avatarUrl: null });
+const errorOf = (r: { ok: boolean; error?: string }) => (r.ok ? 'none' : r.error);
+
+/** A room of n players (the first is the host), everyone ready and the countdown over: the match has begun. */
+function start(n: number, options: ConstructorParameters<typeof RoomManager>[0] = {}) {
+  const rooms = new RoomManager({ countdownMs: 0, openingMs: 0, ...options });
+  const ids = Array.from({ length: n }, (_, i) => `P${i + 1}`);
+  const made = rooms.create(player(ids[0]));
+  if (!made.ok) throw new Error('create failed');
+  const code = made.room.code;
+  for (const id of ids.slice(1)) rooms.join(code, player(id));
+  const st = () => rooms.stateOf(code)!;
+  for (const id of ids) rooms.setReady(id, true);
+  rooms.finishCountdown(code, st().countdownEndsAt!);
+  const main = () => st().mainState!;
+  return { rooms, code, ids, st, main, active: () => activePlayer(main())! };
+}
+const draw: MainGameAction = { type: 'draw' };
+const end: MainGameAction = { type: 'endTurn' };
+type Match = ReturnType<typeof start>;
+/** One bot turn using the server's own state (tests may look at everything): play what is needed, else draw, else discard junk, then end the turn. */
+function botTurn(m: Match) {
+  const me = m.active();
+  for (let i = 0; i < 6 && m.st().phase === 'turns' && m.active() === me && m.main().ap > 0; i++) {
+    const s = m.main();
+    const recipe = getRecipe(s.recipes[me]);
+    const have = new Set(s.bowls[me].map((c) => c.ingredient));
+    const useful = s.hands[me].find((c) => (recipe.ingredients as readonly string[]).includes(c.ingredient) && !have.has(c.ingredient));
+    const junk = s.hands[me].find((c) => !useful || c.id !== useful.id);
+    const move: MainGameAction = useful ? { type: 'play', cardId: useful.id } : s.hands[me].length < HAND_LIMIT && s.deck.length + s.discard.length > 0 ? draw : { type: 'discard', cardId: junk!.id };
+    if (!m.rooms.mainAction(me, move).ok) break;
+  }
+  if (m.st().phase === 'turns' && m.active() === me) m.rooms.mainAction(me, end);
+}
+
+// ---------- lobby, countdown, opening ----------
+{
+  const rooms = new RoomManager({ countdownMs: 0, openingMs: 500 });
+  const made = rooms.create(player('A'));
+  if (!made.ok) throw new Error('create failed');
+  const code = made.room.code;
+  check('a new room is in the main game mode', made.room.mode === 'main' && made.room.main === null && made.room.phase === 'lobby');
+  check('ready works without picking a game (there is no game to pick)', rooms.setReady('A', true).ok);
+  check('one player alone does not start a countdown', rooms.stateOf(code)!.phase === 'lobby' && rooms.stateOf(code)!.countdownEndsAt === null);
+  rooms.setReady('A', false);
+  check('the host cannot pick a mini-game (the main game chooses them)', errorOf(rooms.setSettings('A', { gameId: 'tap-race' })) === 'INVALID_SETTING' && errorOf(rooms.setSettings('A', { gameId: 'random' })) === 'INVALID_SETTING');
+  rooms.join(code, player('B'));
+  rooms.setReady('A', true);
+  check(`everyone ready with ${MIN_MAIN_PLAYERS} players starts the countdown`, rooms.stateOf(code)!.phase === 'lobby');
+  rooms.setReady('B', true);
+  const counting = rooms.stateOf(code)!;
+  check('...and now it does', counting.phase === 'countdown' && counting.countdownEndsAt !== null);
+  check('the main game exists only after the countdown', counting.mainState === null);
+  const opening = rooms.finishCountdown(code, counting.countdownEndsAt!)!;
+  check('the countdown leads to the opening, with the match made and everyone un-readied', opening.phase === 'opening' && opening.openingEndsAt !== null && opening.mainState !== null && opening.readyIds.length === 0);
+  check('...everyone has a hand and a different recipe', opening.mainState!.order.length === 2 && new Set(Object.values(opening.mainState!.recipes)).size === 2 && Object.values(opening.mainState!.hands).every((h) => h.length === 3));
+  check('nobody can act during the opening', errorOf(rooms.mainAction('A', draw)) === 'WRONG_PHASE');
+  check('nobody can join during the opening', errorOf(rooms.join(code, player('late'))) === 'GAME_IN_PROGRESS');
+  check('a stale opening timer does nothing', rooms.finishOpening(code, opening.openingEndsAt! + 1) === null && rooms.stateOf(code)!.phase === 'opening');
+  const turns = rooms.finishOpening(code, opening.openingEndsAt!)!;
+  check('the opening leads to the first turn, with a fresh turn timer', turns.phase === 'turns' && turns.openingEndsAt === null && turns.mainState!.turnEndsAt >= opening.mainState!.turnEndsAt && turns.mainState!.round === 1);
+  check('the room list calls the room "Main game" and not joinable', rooms.list()[0].gameName === 'Main game' && rooms.list()[0].phase === 'turns');
+}
+
+// ---------- what each player is sent ----------
+{
+  const m = start(3);
+  const [a, b] = m.ids;
+  const view = personalize(m.st(), a);
+  check('a player is sent their own hand and recipe', view.main!.you!.hand.length === 3 && view.main!.you!.recipe === m.main().recipes[a] && JSON.stringify(view.main!.you!.hand) === JSON.stringify(m.main().hands[a]));
+  check('...never the server-side main state', !('mainState' in view) && !JSON.stringify(view).includes('"hands"'));
+  const text = JSON.stringify(view);
+  check('...and nothing of the others\' hands or recipes', m.main().hands[b].every((c) => !view.main!.you!.hand.some((h) => h.id === c.id)) && (m.main().recipes[b] === m.main().recipes[a] || !text.includes(m.main().recipes[b])) && view.main!.recipes === null);
+  check('the room state says whose turn it is and the scores are the (zero) VP', view.main!.activeId === m.active() && Object.values(view.scores).every((v) => v === 0) && Object.keys(view.scores).length === 3);
+  check('the mode and phase are in the state', view.mode === 'main' && view.phase === 'turns');
+}
+
+// ---------- turns and rounds ----------
+{
+  const m = start(3);
+  const first = m.active();
+  const other = m.ids.find((x) => x !== first)!;
+  check('someone else cannot act on your turn', errorOf(m.rooms.mainAction(other, draw)) === 'NOT_YOUR_TURN');
+  check('the active player can draw', m.rooms.mainAction(first, draw).ok && m.main().hands[first].length === 4);
+  check('a bad action is refused', errorOf(m.rooms.mainAction(first, { type: 'steal' } as never)) === 'BAD_ACTION' && errorOf(m.rooms.mainAction(first, { type: 'play', cardId: 123456 })) === 'NO_SUCH_CARD');
+  const junk = m.main().hands[first].find((c) => !(getRecipe(m.main().recipes[first]).ingredients as readonly string[]).includes(c.ingredient));
+  if (junk) check('playing an ingredient your recipe does not need is refused, and discarding it works', errorOf(m.rooms.mainAction(first, { type: 'play', cardId: junk.id })) === 'NOT_NEEDED' && m.rooms.mainAction(first, { type: 'discard', cardId: junk.id }).ok);
+  m.rooms.mainAction(first, end);
+  check('ending the turn passes it on', m.active() !== first);
+  const order = m.main().order;
+  const roundBefore = m.main().round;
+  while (m.main().round === roundBefore) m.rooms.mainAction(m.active(), end);
+  check('when everyone has had a turn the next round starts by itself (the mini-game comes in MVP 5), in the same order', m.main().round === roundBefore + 1 && m.main().order.join() === order.join() && m.active() === order[0] && m.st().roundsPlayed === 1 && m.st().phase === 'turns');
+  check('hands carry over between rounds', m.main().hands[first].length >= 3);
+  check('actions in the lobby are refused', (() => { const r = new RoomManager({ countdownMs: 0 }); const c = r.create(player('X')); return c.ok && errorOf(r.mainAction('X', draw)) === 'WRONG_PHASE'; })());
+}
+
+// ---------- the turn timer ----------
+{
+  const m = start(2);
+  const first = m.active();
+  const endsAt = m.main().turnEndsAt;
+  check('a stale turn timer does nothing', m.rooms.expireMainTurn(m.code, endsAt + 1) === null && m.active() === first);
+  const after = m.rooms.expireMainTurn(m.code, endsAt)!;
+  check('a turn that runs out draws a card for the player and passes', after.mainState!.hands[first].length === 4 && activePlayer(after.mainState!) !== first && after.mainState!.log.some((e) => e.kind === 'timeout'));
+  check('the timer for the old turn cannot fire again', m.rooms.expireMainTurn(m.code, endsAt) === null);
+}
+
+// ---------- offline players ----------
+{
+  const m = start(3);
+  const [x, y, z] = m.main().order;
+  m.rooms.setOffline(x);
+  check('the active player going offline: their turn is passed at once', m.active() === y && m.main().hands[x].length === 3);
+  m.rooms.mainAction(y, end);
+  m.rooms.setOffline(z);
+  check('someone whose turn comes up while they are offline is skipped (z is offline and active: the round completes, round 2 starts, x is offline too, so y is up)', m.main().round === 2 && m.active() === y && m.st().roundsPlayed === 1);
+  check('the offline players keep their seat and their hand', m.st().players.length === 3 && m.main().hands[z].length === 3 && m.st().offlineIds.includes(z));
+  const all = start(3);
+  for (const id of all.ids) all.rooms.setOffline(id);
+  check('a room where everybody is offline does not loop forever', all.st().phase === 'turns');
+  const back = start(2);
+  const first = back.active();
+  back.rooms.setOffline(first); back.rooms.rejoin(first);
+  check('coming back (rejoin) later gives the seat back: the hand is untouched', back.main().hands[first].length === 3 && !back.st().offlineIds.includes(first));
+}
+
+// ---------- leaving and kicking ----------
+{
+  const m = start(4);
+  const order = m.main().order;
+  const active = m.active();
+  const handSize = m.main().hands[active].length;
+  m.rooms.leave(active);
+  check('the active player leaving: the turn passes, their hand goes to the discard pile, they are out of the order', m.active() !== active && !m.main().order.includes(active) && m.main().discard.length === handSize && m.st().players.length === 3 && m.st().phase === 'turns');
+  const later = m.main().order[m.main().order.length - 1];
+  m.rooms.leave(later);
+  check('another leaving keeps the match going', m.st().phase === 'turns' && m.main().order.length === 2);
+  const stayer = m.main().order[0];
+  m.rooms.leave(m.main().order[1]);
+  check(`with fewer than ${MIN_MAIN_PLAYERS} players left the match ends: back to the lobby, nothing remembered`, m.st().phase === 'lobby' && m.st().mainState === null && m.st().players.length === 1 && Object.keys(m.st().scores).length === 0 && m.st().readyIds.length === 0 && order.length === 4 && stayer !== undefined);
+
+  const k = start(3);
+  const host = k.ids[0], victim = k.ids[2];
+  check('only the host can kick', errorOf(k.rooms.canKick(victim, k.ids[1])) === 'NOT_HOST' && k.rooms.canKick(host, victim).ok);
+  check('the host cannot kick themselves or a stranger', errorOf(k.rooms.canKick(host, host)) === 'INVALID_SETTING' && errorOf(k.rooms.canKick(host, 'ghost')) === 'INVALID_SETTING');
+  const kicked = k.rooms.leave(victim);
+  check('a kicked player is removed like a leaver (the sockets layer takes their connection out)', kicked !== null && kicked.room !== null && !k.st().players.some((p) => p.id === victim) && k.st().phase === 'turns');
+  check('...and may join again once the room is back in the lobby', (() => { k.rooms.returnToLobby(host); return k.rooms.join(k.code, player(victim)).ok; })());
+  const lobbyKick = new RoomManager({ countdownMs: 0 });
+  const lk = lobbyKick.create(player('H')); if (!lk.ok) throw new Error('x');
+  lobbyKick.join(lk.room.code, player('G'));
+  check('the host can kick in the lobby too', lobbyKick.canKick('H', 'G').ok);
+}
+
+// ---------- ending a match early, winning, the leaderboard ----------
+{
+  const m = start(3);
+  check('only the host can end the match early', errorOf(m.rooms.returnToLobby(m.ids[1])) === 'NOT_HOST');
+  check('the host ends it: back to the lobby, the match forgotten', m.rooms.returnToLobby(m.ids[0]).ok && m.st().phase === 'lobby' && m.st().mainState === null && m.st().roundsPlayed === 0);
+  check('...and a new match can be started from there', (() => { for (const id of m.ids) m.rooms.setReady(id, true); m.rooms.finishCountdown(m.code, m.st().countdownEndsAt!); return m.st().phase === 'turns' && m.st().mainState !== null; })());
+}
+{
+  const m = start(3);
+  let guard = 0;
+  while (m.st().phase === 'turns' && guard++ < 400) botTurn(m);
+  const s = m.st();
+  check('a whole match plays out to a winner: the leaderboard', s.phase === 'leaderboard' && s.mainState!.winnerId !== null);
+  const winner = s.mainState!.winnerId!;
+  const recipe = getRecipe(s.mainState!.recipes[winner]);
+  check('the winner\'s bowl holds every ingredient of their recipe', recipe.ingredients.every((i) => s.mainState!.bowls[winner].some((c) => c.ingredient === i)));
+  const view = personalize(s, m.ids.find((x) => x !== winner)!);
+  check('now everyone\'s recipe is revealed to everyone', view.main!.recipes !== null && Object.keys(view.main!.recipes!).length === 3 && view.main!.winnerId === winner && view.main!.activeId === null);
+  check('no more actions once someone has won', errorOf(m.rooms.mainAction(m.ids[0], draw)) === 'WRONG_PHASE');
+  check('a room on the leaderboard can be joined (a new game is about to start)', m.rooms.join(m.code, player('late')).ok);
+  check('only the host can start a new game', errorOf(m.rooms.newMatch(m.ids[1])) === 'NOT_HOST' && errorOf(m.rooms.newMatch(m.ids[0])) === 'none' && m.st().phase === 'lobby' && m.st().mainState === null);
+  check('...which also means nobody keeps old points', Object.keys(m.st().scores).length === 0 && m.st().readyIds.length === 0);
+  const m2 = start(2);
+  while (m2.st().phase === 'turns') botTurn(m2);
+  check('the host can close the room from the leaderboard', m2.rooms.close('P1').ok);
+  check('a new game is refused outside the leaderboard', errorOf(start(2).rooms.newMatch('P1')) === 'WRONG_PHASE');
+}
+
+// ---------- the arcade flow still has the old rules ----------
+{
+  const rooms = new RoomManager({ arcade: true, countdownMs: 0 });
+  const made = rooms.create(player('A'));
+  if (!made.ok) throw new Error('x');
+  check('in the arcade flow the mode says so and the host can pick a mini-game (a new room starts on the Random tile)', made.room.mode === 'arcade' && made.room.settings.random && rooms.setSettings('A', { gameId: 'tap-race' }).ok && rooms.stateOf(made.room.code)!.settings.gameId === 'tap-race');
+}
+
+console.log(failures === 0 ? '\nAll main game room checks passed.' : `\n${failures} check(s) FAILED.`);
+process.exit(failures === 0 ? 0 : 1);

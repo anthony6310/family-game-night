@@ -9,6 +9,8 @@
     "test:rooms": "tsx scripts/test-rooms.ts",
     "test:profile": "tsx scripts/test-profile.ts",
     "test:main": "tsx scripts/test-main-game.ts",
+    "test:main-room": "tsx scripts/test-main-room.ts",
+    "test:main-net": "tsx scripts/test-main-net.ts",
     "sim:main": "tsx scripts/sim-main-game.ts",
     "test:lobby": "tsx scripts/test-lobby.ts",
     "test:game": "tsx scripts/test-game.ts",

@@ -13,7 +13,7 @@ const player = (id: string): Player => ({ id, name: id, avatarUrl: null });
 
 /** Runs one round of `game` in a fresh room and returns how long (ms) the finish sequence is scheduled to last. */
 function finishLength(game: GameId, options: { finishMs?: number } = {}): number {
-  const rooms = new RoomManager({ countdownMs: 0, roundMs: 100, snowballMs: 100, ...options });
+  const rooms = new RoomManager({ arcade: true, countdownMs: 0, roundMs: 100, snowballMs: 100, ...options });
   const made = rooms.create(player('a'));
   if (!made.ok) throw new Error('create failed');
   const code = made.room.code;

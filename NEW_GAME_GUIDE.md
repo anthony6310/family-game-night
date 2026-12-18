@@ -114,7 +114,7 @@ Each of these is standardized. **Plug into them; do not reinvent them per game.*
 ## 6. Testing pattern
 
 - **Engine test** (no sockets): create the engine with short durations, drive it with `init` / `reduce` / `tick`, assert rules, edge cases (early/late actions, bad input, leaving, ties, end conditions). Fast, deterministic where possible.
-- **Network test**: the in-process server (`createGameServer` with shortened timings and a fake `onRound`), guests over real websockets, the full flow to the results screen. This is what catches wiring mistakes (whitelist, registration, timers, overtime). Run with `--env-file=.env`.
+- **Network test**: the in-process server (`createGameServer` with `arcade: true` since the main game became the default flow, shortened timings and a fake `onRound`), guests over real websockets, the full flow to the results screen. This is what catches wiring mistakes (whitelist, registration, timers, overtime). Run with `--env-file=.env`.
 - Tests that close a connection to mean "leave" pass `reconnectGraceMs: 0`. Tests that need Random to land somewhere use `forceRandom`.
 - After changing anything shared (a room rule, a standard block), **run the whole server suite** (every `scripts/test-*.ts`), then the web typecheck and a build.
 - Use separate ports for any dev servers and previews; never kill the user's own servers.

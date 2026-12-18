@@ -12,7 +12,7 @@ const player = (id: string): Player => ({ id, name: id, avatarUrl: null });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function setup(ids: string[]) {
-  const rooms = new RoomManager({ countdownMs: 0, roundMs: 10_000, finishMs: 0, resultsMs: 0, startingMs: 0, introMs: 0, forceRandom: null } as never);
+  const rooms = new RoomManager({ arcade: true, countdownMs: 0, roundMs: 10_000, finishMs: 0, resultsMs: 0, startingMs: 0, introMs: 0, forceRandom: null } as never);
   const made = rooms.create(player(ids[0]));
   if (!made.ok) throw new Error('create failed');
   const code = made.room.code;
@@ -35,7 +35,7 @@ const wins = (r: ReturnType<typeof setup>) => (r.rooms as unknown as { rooms: Ma
 
 // ---- the default and the memory of team swapping ----
 {
-  const rooms = new RoomManager({ countdownMs: 0, roundMs: 10_000, finishMs: 0, resultsMs: 0, startingMs: 0, introMs: 0, forceRandom: null } as never);
+  const rooms = new RoomManager({ arcade: true, countdownMs: 0, roundMs: 10_000, finishMs: 0, resultsMs: 0, startingMs: 0, introMs: 0, forceRandom: null } as never);
   const made = rooms.create(player('A')); if (!made.ok) throw new Error('create failed');
   const code = made.room.code; rooms.join(code, player('B'));
   check('team swapping is OFF by default (the teams start random and locked)', rooms.stateOf(code)!.settings.teamSwap === false);
@@ -110,7 +110,7 @@ const wins = (r: ReturnType<typeof setup>) => (r.rooms as unknown as { rooms: Ma
 
 // ---- the Random tile landing on a team game: the round pauses in a team step, and the host starts it ----
 {
-  const rooms = new RoomManager({ countdownMs: 0, roundMs: 10_000, finishMs: 0, resultsMs: 0, startingMs: 0, introMs: 0, rouletteMs: 5000, forceRandom: 'tug-of-war' });
+  const rooms = new RoomManager({ arcade: true, countdownMs: 0, roundMs: 10_000, finishMs: 0, resultsMs: 0, startingMs: 0, introMs: 0, rouletteMs: 5000, forceRandom: 'tug-of-war' });
   const made = rooms.create(player('A'));
   if (!made.ok) throw new Error('create failed');
   const code = made.room.code;
@@ -145,7 +145,7 @@ const wins = (r: ReturnType<typeof setup>) => (r.rooms as unknown as { rooms: Ma
 
 // ---- the team step's start countdown (the host can cancel) ----
 {
-  const rooms = new RoomManager({ countdownMs: 200, roundMs: 10_000, finishMs: 0, resultsMs: 0, startingMs: 0, introMs: 0, rouletteMs: 0, forceRandom: 'tug-of-war' } as never);
+  const rooms = new RoomManager({ arcade: true, countdownMs: 200, roundMs: 10_000, finishMs: 0, resultsMs: 0, startingMs: 0, introMs: 0, rouletteMs: 0, forceRandom: 'tug-of-war' } as never);
   const made = rooms.create(player('A')); if (!made.ok) throw new Error('create failed');
   const code = made.room.code; for (const id of ['B', 'C']) rooms.join(code, player(id));
   const st = () => rooms.stateOf(code)!;

@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { STARTING_MAX_MS, TEAM_COLORS, getGame, type GameId } from '@fgn/shared';
 import { RouletteScreen } from '../components/GameCarousel';
+import { MainGamePlaceholder } from '../components/MainGamePlaceholder';
 import { ResultsScreen } from '../components/ResultsScreen';
 import { SessionOverScreen } from '../components/SessionOverScreen';
 import { waitUntilSettled } from '../lib/settle';
@@ -187,6 +188,10 @@ export function LobbyPage() {
     const roundId = room.roundId;
     return <>{screen}{curtainUp && <StartingScreen key="curtain" title={getGame(room.settings.gameId)?.name ?? ''} image={room.settings.gameId ? GAME_IMAGES[room.settings.gameId] : undefined}
       revealAt={room.phase === 'playing' ? room.revealAt : null} serverNow={serverNow} onGone={() => setCurtainGone(roundId)} />}</>; // every game stages the shared winner moment inside its own screen (see GAME_RULES.md #2)
+  }
+  // The main game: the opening, the turns and the leaderboard (a plain placeholder screen until the 3D table of MVP 7).
+  if (room.main && (room.phase === 'opening' || room.phase === 'turns' || room.phase === 'leaderboard')) {
+    return <MainGamePlaceholder room={room} main={room.main} selfId={selfId} serverNow={serverNow} error={error} run={run} onLeave={leave} />;
   }
   // The Random tile's roulette (after the countdown): the host's options are gone; everyone, host included, watches the carousel spin and slow onto the game that was chosen.
   if (room.phase === 'roulette' && room.roulette) {

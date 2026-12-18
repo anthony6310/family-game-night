@@ -99,7 +99,7 @@ try {
   check('the player with most taps wins', r1.result?.winnerId === p1.id);
   check('results include each player\'s taps, counted by the server', r1.result?.scores[p1.id] === 8 && r1.result.scores[p2.id] === 3);
   check('winner gets +1 on the session scoreboard', r1.scores[p1.id] === 1 && !(p2.id in r1.scores));
-  check('the decided round is handed off for saving', saved.length === 1 && saved[0].winner.id === p1.id && saved[0].winner.isGuest && saved[0].gameType === 'tap-race');
+  check('the decided round is handed off for saving', saved.length === 1 && saved[0].winner.id === p1.id && saved[0].gameType === 'tap-race');
 
   tap(p2);
   await sleep(100);

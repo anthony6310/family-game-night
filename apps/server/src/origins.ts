@@ -5,7 +5,7 @@ const LOCAL_HOST = /^(localhost|127(\.\d+){3}|\[::1\]|10(\.\d+){3}|192\.168(\.\d
 
 /**
  * DEPLOY: the local-network allowance below applies in EVERY environment, including a deployed server. It is low
- * risk (the server has no cookies or sessions, and its only plain HTTP routes are /health and /health/supabase),
+ * risk (the server has no cookies or sessions, and its only plain HTTP route is /health),
  * but before going online consider restricting it to development (e.g. skip it when NODE_ENV === 'production')
  * and list your real site in CLIENT_ORIGIN instead.
  *

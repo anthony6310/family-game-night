@@ -1,13 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import {
-  type Ack, type ClientToServerEvents, type CreateRoomOptions, type GameAction, type GameId, type JoinResult, type RoomError, type RoomListing, type RoomState,
-  type ServerToClientEvents, type TeamId,
+  avatarIdOfUrl, type Ack, type ClientToServerEvents, type CreateRoomOptions, type GameAction, type GameId, type JoinResult, type RoomError, type RoomListing, type RoomState,
+  type ProfileChange, type ServerToClientEvents, type TeamId,
 } from '@fgn/shared';
 import { useAuth } from '../auth/AuthContext';
 import { ClockSync } from '../lib/clockSync';
 import { SERVER_URL } from '../lib/serverUrl';
-import { supabase } from '../lib/supabase';
 
 type ClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
@@ -27,6 +26,7 @@ const ERROR_TEXT: Record<RoomError, string> = {
   NOT_A_SPECTATOR: 'Only spectators (people without a seat) can bet. Seat holders are playing for the win!',
   COLOR_TAKEN: 'Someone else already has that color.',
   INVALID_COLOR: "That isn't one of the colors.",
+  INVALID_PROFILE: 'That name or picture is not allowed. Use a name with at least one letter and pick one of the pictures.',
   INVALID_BET: "That bet isn't allowed (pick a player who is playing; a stake is 0 or at least 2 points, and no more than you have).",
   ALREADY_IN_ROOM: "You're already in a room (maybe in another tab).",
   GAME_IN_PROGRESS: 'That room is mid-game. Try again in a moment.', // (no longer sent: late joiners just watch)
@@ -55,6 +55,8 @@ interface RoomContextValue {
   setWatching: (watching: boolean) => Promise<string | null>;
   /** Pick my color (one nobody else has). It is my color in every game. */
   setColor: (color: string) => Promise<string | null>;
+  /** Change my name and/or avatar (a preset id). Lobby only. The browser keeps what the server accepted. */
+  setProfile: (change: ProfileChange) => Promise<string | null>;
   /** Team games: pick my team (while the host allows it). */
   setTeam: (team: TeamId) => Promise<string | null>;
   /** The team step (the Random tile landed on a team game), host only: start the round. */
@@ -93,10 +95,12 @@ interface RoomContextValue {
 const RoomContext = createContext<RoomContextValue | null>(null);
 
 export function RoomProvider({ children }: { children: ReactNode }) {
-  const { session, guestName, loading } = useAuth();
+  const { guestName, avatar, setGuestName, setAvatar } = useAuth();
   const socketRef = useRef<ClientSocket | null>(null);
   const guestNameRef = useRef(guestName);
   guestNameRef.current = guestName;
+  const avatarRef = useRef(avatar);
+  avatarRef.current = avatar;
   const [room, setRoom] = useState<RoomState | null>(null);
   // serverTime - localTime. Phone clocks can be seconds off, so everything timed across phones (countdowns, the loading page lifting, GO) is drawn on the SERVER's clock and every
   // phone sees the same zero. It is measured by pinging the server (and from the stamp on every message), and smoothed so it never jumps: see lib/clockSync.ts.
@@ -120,22 +124,27 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // If the player logs out / leaves as guest, drop the connection.
-  const hasIdentity = Boolean(session || guestName);
+  const hasIdentity = Boolean(guestName);
   useEffect(() => {
     if (!hasIdentity) disconnect();
   }, [hasIdentity, disconnect]);
+
+  // What the server accepted is what this browser remembers: when the room shows me with a different name or picture (I changed it in the lobby, possibly in another tab), keep it for next time.
+  const me = room?.players.find((p) => p.id === selfId);
+  useEffect(() => {
+    if (!me) return;
+    if (me.name !== guestNameRef.current) setGuestName(me.name);
+    const id = avatarIdOfUrl(me.avatarUrl);
+    if (id && id !== avatarRef.current) setAvatar(id);
+  }, [me?.name, me?.avatarUrl]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The socket is created lazily on first use and reused afterwards.
   function getSocket(): ClientSocket {
     if (!socketRef.current) {
       const socket: ClientSocket = io(SERVER_URL, {
         autoConnect: false,
-        // `auth` as a function runs on every (re)connect, so an account always sends a fresh token.
-        auth: (send) => {
-          supabase.auth.getSession().then(({ data }) =>
-            send(data.session ? { token: data.session.access_token } : { guestName: guestNameRef.current ?? '', guestToken: readGuestToken() }),
-          );
-        },
+        // `auth` as a function runs on every (re)connect, so it always sends the current name and avatar, and the signed identity token.
+        auth: (send) => send({ guestName: guestNameRef.current ?? '', avatar: avatarRef.current, guestToken: readGuestToken() }),
       });
       socket.on('room:state', applyState); // the server is the source of truth: just mirror it
       // Continuous games (Snowball) stream their state here many times a second. Merge it into the room.
@@ -197,7 +206,6 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   // Right after a refresh: if the server is still holding our seat, take it back (and land in the room). Nothing is shown as "leaving".
   const triedRestore = useRef(false);
   useEffect(() => {
-    if (loading) return;
     if (!hasIdentity || triedRestore.current || socketRef.current || replacedRef.current) { setRestoring(false); return; } // (nobody to restore, or a connection already exists: a room was made or joined)
     triedRestore.current = true;
     const socket = getSocket();
@@ -207,7 +215,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     rejoin(socket, false);
     socket.connect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, hasIdentity]);
+  }, [hasIdentity]);
 
   // Sends one room request. Resolves with an error message, or null on success.
   function request(send: (socket: ClientSocket, ack: (res: Ack<JoinResult>) => void) => void): Promise<string | null> {
@@ -257,6 +265,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     }),
     setWatching: (watching) => command((s, ack) => s.emit('player:watching', watching, ack)),
     setColor: (color) => command((s, ack) => s.emit('player:color', color, ack)),
+    setProfile: (change) => command((s, ack) => s.emit('player:profile', change, ack)),
     setTeam: (team) => command((s, ack) => s.emit('player:team', team, ack)),
     startFromTeams: () => command((s, ack) => s.emit('room:start-teams', ack)),
     cancelTeamStart: () => command((s, ack) => s.emit('room:cancel-start', ack)),

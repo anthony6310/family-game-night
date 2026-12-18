@@ -1,7 +1,7 @@
 import { Icon } from '../components/Icon';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { DEFAULT_ROOM_NAME, ROOM_NAME_MAX, ROOM_PASSWORD_MAX, type RoomListing } from '@fgn/shared';
+import { AVATARS, DEFAULT_ROOM_NAME, ROOM_NAME_MAX, ROOM_PASSWORD_MAX, type RoomListing } from '@fgn/shared';
 import { useAuth } from '../auth/AuthContext';
 import { Avatar } from '../components/Avatar';
 import { useRoom } from '../room/RoomContext';
@@ -11,7 +11,7 @@ const REFRESH_MS = 3000; // how often the list of rooms refreshes while you look
 /** Hub: pick a room from the list and join it (a locked one asks for its password), or make your own. */
 export function PlayPage() {
   const navigate = useNavigate();
-  const { session, profile, guestName, signOut } = useAuth();
+  const { guestName, avatar, forgetMe } = useAuth();
   const { createRoom, joinRoom, listRooms, notice, clearNotice, replaced, takeOver, restoring } = useRoom();
   const [rooms, setRooms] = useState<RoomListing[] | null>(null); // null = not loaded yet
   const [error, setError] = useState<string | null>(null);
@@ -21,7 +21,7 @@ export function PlayPage() {
   const [askingWatch, setAskingWatch] = useState(false); // the locked room being joined is being joined as a spectator
   const [name, setName] = useState(DEFAULT_ROOM_NAME); // the new room's name (it starts as "Game Room")
   const [password, setPassword] = useState(''); // the new room's password (optional)
-  const me = session ? profile?.display_name ?? '' : guestName ?? '';
+  const me = guestName ?? '';
 
   // Keep the list fresh while this page is open.
   const refresh = useCallback(async () => {
@@ -61,7 +61,7 @@ export function PlayPage() {
   }
 
   async function leave() {
-    await signOut(); // clears the guest name or ends the account session
+    forgetMe(); // clears the name: back to the start page
     navigate('/');
   }
 
@@ -70,9 +70,9 @@ export function PlayPage() {
 
   return (
     <main className="page">
-      <Avatar url={session ? profile?.avatar_url : null} name={me} size={72} />
+      <Avatar url={AVATARS.find((a) => a.id === avatar)?.url} name={me} size={72} />
       <h1>Hi, {me}!</h1>
-      <p className="muted">{session ? 'Signed in' : 'Playing as a guest'}</p>
+      <p className="muted">You can change your name, picture and color once you are in a room.</p>
 
       <section className="rooms-section">
         <h2>Join a room</h2>
@@ -123,9 +123,7 @@ export function PlayPage() {
       {notice && <p className="muted" onClick={clearNotice}>{notice}</p>}
       {replaced && <button type="button" onClick={takeOver}>Use this tab instead</button>}
 
-      <button className="link" onClick={() => navigate('/history')}>Winners history</button>
-      {session && <button className="link" onClick={() => navigate('/profile')}>Edit profile</button>}
-      <button className="link" onClick={leave}>{session ? 'Log out' : 'Leave'}</button>
+      <button className="link" onClick={leave}>Not {me}? Start over</button>
     </main>
   );
 }

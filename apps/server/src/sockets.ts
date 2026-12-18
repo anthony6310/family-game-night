@@ -201,7 +201,7 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
       if (old && old.id !== socket.id) { old.data.replaced = true; old.emit('session:replaced'); old.disconnect(true); }
       connections.set(player.id, socket);
     };
-    if (player.isGuest) socket.emit('guest:token', signGuestId(player.id)); // (the browser keeps it, so a refresh is recognised as the same guest)
+    socket.emit('guest:token', signGuestId(player.id)); // (the browser keeps it, so a refresh is recognised as the same player)
 
     // Joins this socket to the Socket.io room and replies with who "I" am.
     const enter = (result: Result, ack: (res: Ack<{ playerId: string; room: RoomState }>) => void) => {
@@ -268,6 +268,11 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
     socket.on('room:start-teams', (ack) => command(rooms.startFromTeams(player.id), ack));
     socket.on('player:team', (team, ack) => command(rooms.setTeam(player.id, team), ack));
     socket.on('player:color', (color, ack) => command(rooms.setColor(player.id, String(color)), ack));
+    socket.on('player:profile', (change, ack) => {
+      const result = rooms.setProfile(player.id, change && typeof change === 'object' ? change : {});
+      if (result.ok) { const me = result.room.players.find((p) => p.id === player.id); if (me) socket.data.player = me; } // (later joins from this connection use the new name and picture)
+      command(result, ack);
+    });
     socket.on('player:bet', (target, stake, ack) => command(rooms.setBet(player.id, typeof target === 'string' ? target : null, Number(stake)), ack));
     socket.on('player:ready', (ready, ack) => command(rooms.setReady(player.id, ready === true), ack));
     socket.on('player:loaded', (ack) => command(rooms.setLoaded(player.id), ack));

@@ -55,7 +55,7 @@ check('shiftTimes leaves small numbers, strings and the input alone', (() => { c
 
 // ---- 2. the room rules ----
 const INTRO = (GAME_INTRO_HOLD_SECONDS + GAME_INTRO_COUNT_SECONDS) * 1000;
-const player = (id: string): Player => ({ id, name: id, avatarUrl: null, isGuest: true });
+const player = (id: string): Player => ({ id, name: id, avatarUrl: null });
 /** A room of `n` players, everyone ready, run by hand (no timers here) into the 'starting' step with its minimum time already over. */
 function loading(n: number, gameId: 'tap-race' | 'roach-hunt' | 'snowball' = 'tap-race') {
   const rooms = new RoomManager({ countdownMs: 5, startingMs: 1, introMs: INTRO });

@@ -1,6 +1,7 @@
 import { shiftTimes } from './games/shiftTime';
 import { randomInt } from 'node:crypto';
 import { hashPassword, verifyPassword } from './passwords';
+import { avatarUrlFor, cleanDisplayName } from './profile';
 import {
   PLAYER_COLORS, MIN_STAKE, UNDERDOG_MIN_PLAYERS, UNDERDOG_SECONDS,
   COUNTDOWN_SECONDS, FINISH_SECONDS, RANDOM_GAME, ROULETTE_SECONDS, GAME_INTRO_COUNT_SECONDS, GAME_INTRO_HOLD_SECONDS, ACTIVE_GAMES, GAMES, MAX_PLAYERS, MAX_SPECTATORS, RESULTS_SECONDS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH,
@@ -393,6 +394,24 @@ export class RoomManager {
     if (!(PLAYER_COLORS as readonly string[]).includes(color)) return fail('INVALID_COLOR');
     for (const [id, taken] of room.colors) if (taken === color && id !== playerId) return fail('COLOR_TAKEN');
     room.colors.set(playerId, color);
+    return ok(room);
+  }
+
+  /**
+   * Change your name and/or avatar (a preset). Lobby/countdown only, like the color, so nothing changes under a round that is running. Everyone sees it at once (the room state carries the players).
+   * An empty name or an avatar that is not one of the presets is refused and nothing at all changes.
+   */
+  setProfile(playerId: string, change: { name?: unknown; avatar?: unknown }): Result {
+    const room = this.roomFor(playerId);
+    if (!room) return fail('NOT_IN_ROOM');
+    if (room.phase !== 'lobby' && room.phase !== 'countdown') return fail('WRONG_PHASE');
+    const current = room.players.get(playerId)!;
+    const name = change.name === undefined ? current.name : cleanDisplayName(change.name);
+    const avatarUrl = change.avatar === undefined ? current.avatarUrl : avatarUrlFor(change.avatar);
+    if (name === null || avatarUrl === null) return fail('INVALID_PROFILE');
+    const updated: Player = { ...current, name, avatarUrl };
+    room.players.set(playerId, updated); // (setting an existing key keeps its place in the join order)
+    room.roster.set(playerId, updated); // (so a session winner who later leaves still shows their latest name)
     return ok(room);
   }
 

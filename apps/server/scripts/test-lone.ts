@@ -7,7 +7,7 @@ import { RoomManager } from '../src/rooms';
 
 let failures = 0;
 const check = (name: string, ok: boolean) => { if (!ok) failures++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); };
-const player = (id: string): Player => ({ id, name: id, avatarUrl: null, isGuest: true });
+const player = (id: string): Player => ({ id, name: id, avatarUrl: null });
 
 function setup(ids: string[], spectators: string[] = []) {
   const rooms = new RoomManager({ countdownMs: 0, roundMs: 10_000, finishMs: 0, resultsMs: 0, startingMs: 0, introMs: 0, forceRandom: null } as never);

@@ -1,21 +1,12 @@
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { DISPLAY_NAME_MAX, type HandshakeAuth, type Player } from '@fgn/shared';
-import { supabaseAdmin } from './supabase';
+import { avatarUrlFor, cleanDisplayName, randomAvatarUrl } from './profile';
 
 /** Thrown with a message that is safe to show to the player. */
 export class AuthError extends Error {}
 
-// Supabase publishes its public signing keys here. jose downloads and caches them, then uses
-// them to check that a token's signature is genuine (no call to Supabase per connection).
-let jwks: ReturnType<typeof createRemoteJWKSet> | undefined;
-function getJwks() {
-  jwks ??= createRemoteJWKSet(new URL(process.env.SUPABASE_JWKS_URL!));
-  return jwks;
-}
-
-// A guest's identity: `guest_<uuid>`, signed with a secret only the server knows, so the browser can keep it and prove it is the same guest after a refresh (and nobody can make one up).
-// The secret is GUEST_TOKEN_SECRET if set, otherwise a random one made when the server starts (a restart then makes every old token invalid: guests simply get a new identity).
+// A player's identity: `guest_<uuid>`, signed with a secret only the server knows, so the browser can keep it and prove it is the same player after a refresh (and nobody can make one up).
+// The secret is GUEST_TOKEN_SECRET if set, otherwise a random one made when the server starts (a restart then makes every old token invalid: players simply get a new identity).
 const guestSecret = process.env.GUEST_TOKEN_SECRET || randomBytes(32).toString('hex');
 export function signGuestId(id: string): string {
   return `${id}.${createHmac('sha256', guestSecret).update(id).digest('base64url')}`;
@@ -30,33 +21,15 @@ export function verifyGuestToken(token: unknown): string | null {
 }
 
 /**
- * Turns the handshake into a trusted Player.
- * - Account: verify the JWT, then load name/avatar from the DB (never trust the client for these).
- * - Guest: a trimmed name and an ephemeral id. Nothing is stored anywhere.
+ * Turns the handshake into a trusted Player. There are no accounts and no database: a player is a name and a preset avatar (both kept in their browser and sent here, then cleaned and checked),
+ * plus a signed id that keeps them the same player across a refresh. Nothing is stored anywhere.
  */
 export async function authenticate(auth: HandshakeAuth | undefined): Promise<Player> {
-  if (typeof auth?.token === 'string') {
-    let userId: string;
-    try {
-      const { payload } = await jwtVerify(auth.token, getJwks(), {
-        issuer: `${process.env.SUPABASE_URL}/auth/v1`,
-        audience: 'authenticated',
-      });
-      userId = payload.sub!;
-    } catch {
-      throw new AuthError('Invalid or expired login. Please log in again.');
-    }
-
-    const { data: profile } = await supabaseAdmin
-      .from('profiles')
-      .select('display_name, avatar_url')
-      .eq('id', userId)
-      .maybeSingle();
-    if (!profile?.display_name || !profile.avatar_url) throw new AuthError('Finish your profile first.');
-    return { id: userId, name: profile.display_name, avatarUrl: profile.avatar_url, isGuest: false };
-  }
-
-  const name = typeof auth?.guestName === 'string' ? auth.guestName.trim() : '';
-  if (!name || name.length > DISPLAY_NAME_MAX) throw new AuthError('Enter a name (1-20 characters).');
-  return { id: verifyGuestToken(auth?.guestToken) ?? `guest_${randomUUID()}`, name, avatarUrl: null, isGuest: true }; // (a genuine token keeps the same identity across a refresh)
+  const name = cleanDisplayName(auth?.guestName);
+  if (!name) throw new AuthError(`Enter a name (1-${DISPLAY_NAME_MAX} characters).`);
+  return {
+    id: verifyGuestToken(auth?.guestToken) ?? `guest_${randomUUID()}`, // (a genuine token keeps the same identity across a refresh)
+    name,
+    avatarUrl: avatarUrlFor(auth?.avatar) ?? randomAvatarUrl(),
+  };
 }

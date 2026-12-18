@@ -9,12 +9,8 @@ export const MAX_PLAYERS = 8;
 /** Extra spectator-only people a room can hold beyond the seats (this bounds the room's broadcasts). */
 export const MAX_SPECTATORS = 8; // (so a room holds at most MAX_PLAYERS + MAX_SPECTATORS = 16 people)
 
-/** Display-name length limit (used by the UI and mirrored by a DB check constraint). */
+/** Display-name length limit (used by the UI and checked by the server). */
 export const DISPLAY_NAME_MAX = 20;
-
-/** Avatar upload rules (mirrored by the Storage bucket settings). */
-export const AVATAR_MAX_BYTES = 2 * 1024 * 1024;
-export const AVATAR_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 
 /** Invite codes: 4 characters, skipping look-alikes (no 0/O or 1/I) so they're easy to read out loud. */
 export const ROOM_CODE_LENGTH = 4;

@@ -7,7 +7,7 @@ import { RoomManager } from '../src/rooms';
 
 let failures = 0;
 const check = (name: string, ok: boolean) => { if (!ok) failures++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); };
-const player = (id: string): Player => ({ id, name: id, avatarUrl: null, isGuest: true });
+const player = (id: string): Player => ({ id, name: id, avatarUrl: null });
 
 /** A room of `n` players with fishing picked, everyone ready: returns the manager, the code and the countdown's end time. */
 function ready(options: ConstructorParameters<typeof RoomManager>[0], n = 2) {

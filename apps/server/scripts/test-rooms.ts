@@ -1,19 +1,13 @@
 /**
- * Exercises MVP 2 end to end with real socket clients against an in-process server:
+ * Exercises rooms end to end with real socket clients against an in-process server:
  *   npm run test:rooms -w @fgn/server
- * Covers: handshake auth (account JWT / guest / bad input), create+join, live updates,
- * host reassignment, the 8-player cap, and room cleanup.
+ * Covers: handshake identity (name, avatar, signed token, bad input), create+join, live updates,
+ * host reassignment, the 8-player cap, and room cleanup. (There are no accounts: every player is identified by a signed token.)
  */
 import type { AddressInfo } from 'node:net';
-import { createClient } from '@supabase/supabase-js';
 import { io, type Socket } from 'socket.io-client';
-import type { Ack, ClientToServerEvents, JoinResult, RoomState, ServerToClientEvents } from '@fgn/shared';
+import { AVATARS, type Ack, type ClientToServerEvents, type JoinResult, type RoomState, type ServerToClientEvents } from '@fgn/shared';
 import { createGameServer } from '../src/server';
-
-const { SUPABASE_URL: url, SUPABASE_SECRET_KEY: secret, SUPABASE_PUBLISHABLE_KEY: pub } = process.env;
-if (!url || !secret || !pub) throw new Error('Missing Supabase env vars in apps/server/.env');
-const opts = { auth: { persistSession: false, autoRefreshToken: false } };
-const admin = createClient(url, secret, opts);
 
 type Client = Socket<ServerToClientEvents, ClientToServerEvents>;
 let failures = 0;
@@ -39,27 +33,21 @@ const join = (s: Client, code: string) => new Promise<Ack<JoinResult>>((r) => s.
 const nextState = (s: Client) => new Promise<RoomState>((r) => s.once('room:state', r));
 const guest = (name: string) => connect({ guestName: name });
 
-// Creates a real account (confirmed) and returns a valid access token for it.
-const userIds: string[] = [];
-async function makeAccount(label: string, withProfile: boolean) {
-  const email = `rooms-${label}-${Date.now()}@example.com`;
-  const password = 'Test-pass-1234';
-  const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
-  if (error) throw error;
-  userIds.push(data.user.id);
-  if (withProfile) await admin.from('profiles').update({ display_name: 'Ada', avatar_url: '/avatars/fox.svg' }).eq('id', data.user.id);
-  const client = createClient(url!, pub!, opts);
-  const { data: s } = await client.auth.signInWithPassword({ email, password });
-  return { id: data.user.id, token: s.session!.access_token };
+// Connects as a player and also returns the signed identity token the server hands out (a browser keeps it, so a refresh is the same player).
+async function withToken(auth: object) {
+  const s: Client = io(serverUrl, { auth, transports: ['websocket'], reconnection: false });
+  const token = new Promise<string>((r) => s.once('guest:token', r));
+  await new Promise<void>((resolve, reject) => { s.on('connect', resolve); s.on('connect_error', reject); });
+  return { socket: s, token: await token };
 }
 
 const sockets: Client[] = [];
 try {
   // ---- handshake ----
   check('empty guest name is rejected', await rejected({ guestName: '   ' }));
-  check('forged token is rejected', await rejected({ token: 'not.a.jwt' }));
-  const incomplete = await makeAccount('incomplete', false);
-  check('account without a finished profile is rejected', await rejected({ token: incomplete.token }));
+  check('a name that is not text is rejected', await rejected({ guestName: 42 }));
+  check('a name made only of invisible characters is rejected', await rejected({ guestName: '\u200B\u202E \u0007' }));
+  check('a missing name is rejected', await rejected({}));
 
   // ---- create + join ----
   const host = await guest('Host'); sockets.push(host);
@@ -76,21 +64,32 @@ try {
   check('guest joins using a lowercase code', bobJoin.ok && bobJoin.data.room.players.length === 2);
   check('host is notified live when someone joins', (await hostUpdate).players.length === 2);
 
-  // ---- account player: identity comes from the DB, not the client ----
-  const acct = await makeAccount('ada', true);
-  const ada = await connect({ token: acct.token }); sockets.push(ada);
-  const adaJoin = await join(ada, code);
-  const adaPlayer = adaJoin.ok ? adaJoin.data.room.players.find((p) => p.id === acct.id) : undefined;
-  check('account joins with name+avatar from the database', adaPlayer?.name === 'Ada' && adaPlayer.avatarUrl === '/avatars/fox.svg' && adaPlayer.isGuest === false);
+  // ---- identity: the server cleans the name, checks the avatar, and a signed token keeps a player the same player ----
+  const tidy = await withToken({ guestName: '  \u202EAda\u0007   Lovelace and a very long surname indeed ', avatar: 'fox' }); sockets.push(tidy.socket);
+  const tidyJoin = await create(tidy.socket);
+  const tidyPlayer = tidyJoin.ok ? tidyJoin.data.room.players.find((p) => p.id === tidyJoin.data.playerId) : undefined;
+  check('a name is cleaned (control and direction characters removed, spaces tidied, cut to 20)', tidyPlayer?.name === 'Ada Lovelace and a v');
+  check('a valid avatar id gives that preset picture', tidyPlayer?.avatarUrl === '/avatars/fox.svg');
+  const oddAuth = await withToken({ guestName: 'Odd', avatar: '/avatars/../../etc/passwd' }); sockets.push(oddAuth.socket);
+  const oddJoin = await create(oddAuth.socket);
+  const oddPlayer = oddJoin.ok ? oddJoin.data.room.players.find((p) => p.id === oddJoin.data.playerId) : undefined;
+  check('an avatar that is not a preset is replaced by a preset (never used as a picture address)', Boolean(oddPlayer?.avatarUrl && AVATARS.some((a) => a.url === oddPlayer.avatarUrl)));
+  const forged = await withToken({ guestName: 'Forger', guestToken: 'guest_00000000-0000-0000-0000-000000000000.nope' }); sockets.push(forged.socket);
+  check('a forged identity token is ignored: the player gets a fresh identity', forged.token.startsWith('guest_') && !forged.token.startsWith('guest_00000000'));
 
-  const adaTab2 = await connect({ token: acct.token }); sockets.push(adaTab2);
-  const tab2Join = await join(adaTab2, code);
-  check('same account in a second tab does not join twice: it takes its own seat back (one player, one seat)', tab2Join.ok && tab2Join.data.room.players.filter((p) => p.id === acct.id).length === 1 && tab2Join.data.room.players.length === 3);
+  const ada = await withToken({ guestName: 'Ada', avatar: 'owl' }); sockets.push(ada.socket);
+  const adaJoin = await join(ada.socket, code);
+  const adaId = adaJoin.ok ? adaJoin.data.playerId : '';
+  check('the identity token names the player: it starts with their id', ada.token.startsWith(adaId));
+  const adaTab2 = await withToken({ guestName: 'Ada', avatar: 'owl', guestToken: ada.token }); sockets.push(adaTab2.socket);
+  const tab2Join = await join(adaTab2.socket, code);
+  const count = (r: typeof tab2Join) => (r.ok ? r.data.room.players.length : -1);
+  check('the same player in a second tab does not join twice: it takes its own seat back (one player, one seat)', tab2Join.ok && tab2Join.data.playerId === adaId && tab2Join.data.room.players.filter((p) => p.id === adaId).length === 1 && count(tab2Join) === 3);
   await new Promise((r) => setTimeout(r, 100));
   // The real proof: with the second tab holding the seat, Ada must still be in the room (once).
   const probe = await guest('Probe'); sockets.push(probe);
   const probeJoin = await join(probe, code);
-  check('the second tab keeps the account in the room', probeJoin.ok && probeJoin.data.room.players.some((p) => p.id === acct.id));
+  check('the second tab keeps the player in the room', probeJoin.ok && probeJoin.data.room.players.some((p) => p.id === adaId));
 
   // ---- cap of 8 ----
   for (let i = 5; i <= 8; i++) { // Host, Bob, Ada, Probe are in; four more makes 8
@@ -118,7 +117,6 @@ try {
   check('empty rooms are deleted', soloRoom.ok && (await join(late, soloRoom.data.room.code)).ok === false);
 } finally {
   sockets.forEach((s) => s.close());
-  await Promise.all(userIds.map((id) => admin.auth.admin.deleteUser(id)));
   httpServer.close();
 }
 console.log(failures === 0 ? '\nAll room checks passed.' : `\n${failures} check(s) FAILED.`);

@@ -508,3 +508,8 @@ button.chip { cursor: pointer; }
 .tap-overlay-zone { flex: 1; align-self: stretch; border-radius: 30px; display: flex; align-items: center; justify-content: center; text-align: center; padding: 0 0.8rem;
   box-shadow: inset 0 0 61px 12px rgba(196, 202, 212, 1); border: 1.5px solid rgba(196, 202, 212, 0.55); }
 .tap-overlay.zoned span { font-size: 1.25rem; line-height: 1.25; }
+
+/* The lobby's Me menu: your name and picture (ProfileEditor). */
+.profile-editor { display: flex; flex-direction: column; gap: 0.75rem; margin-bottom: 1rem; }
+.profile-name { display: flex; align-items: flex-end; gap: 0.5rem; }
+.profile-name label { flex: 1; }

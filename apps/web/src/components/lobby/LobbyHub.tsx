@@ -10,6 +10,7 @@ import { TeamPanel } from '../TeamPanel';
 import { useRoom } from '../../room/RoomContext';
 import { GameHero } from './GameHero';
 import { PlayersStrip } from './PlayersStrip';
+import { ProfileEditor } from './ProfileEditor';
 import { RoomSheet } from './RoomSheet';
 import { Sheet } from './Sheet';
 
@@ -138,6 +139,7 @@ export function LobbyHub({ room, selfId, serverNow, error, images, run, onLeave,
 
       {open === 'me' && (
         <Sheet title="Me" onClose={close}>
+          {room.players.find((p) => p.id === selfId) && <ProfileEditor me={room.players.find((p) => p.id === selfId)!} run={run} />}
           {/* Players pick their own color, from the ones nobody else has (it is their color in every game). Spectators don't need it. */}
           {!isSpectator && <ColorPicker colors={room.colors} selfId={selfId} onPick={(color) => run(setColor(color))} />}
           {/* Seats: nobody can move from spectator to player on their own. A seat holder can give theirs up (it goes to whoever has waited longest); a spectator gets a seat only when one opens. */}

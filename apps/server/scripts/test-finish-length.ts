@@ -9,7 +9,7 @@ import { RoomManager } from '../src/rooms';
 let failures = 0;
 const check = (name: string, ok: boolean) => { if (!ok) failures++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); };
 
-const player = (id: string): Player => ({ id, name: id, avatarUrl: null, isGuest: true });
+const player = (id: string): Player => ({ id, name: id, avatarUrl: null });
 
 /** Runs one round of `game` in a fresh room and returns how long (ms) the finish sequence is scheduled to last. */
 function finishLength(game: GameId, options: { finishMs?: number } = {}): number {

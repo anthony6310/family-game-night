@@ -8,7 +8,7 @@ import { RoomManager, personalize } from '../src/rooms';
 
 let failures = 0;
 const check = (name: string, ok: boolean) => { if (!ok) failures++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); };
-const player = (id: string): Player => ({ id, name: id, avatarUrl: null, isGuest: true });
+const player = (id: string): Player => ({ id, name: id, avatarUrl: null });
 
 /** A room with `players` playing and `spectators` watching, on Tap Race. `bets` = [spectator, target, stake][]. Returns the manager and code. */
 function setup(players: string[], spectators: string[], bets: [string, string, number][]) {

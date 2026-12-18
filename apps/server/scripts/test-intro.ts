@@ -7,7 +7,7 @@ import { RoomManager } from '../src/rooms';
 
 let failures = 0;
 const check = (name: string, ok: boolean) => { if (!ok) failures++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); };
-const player = (id: string): Player => ({ id, name: id, avatarUrl: null, isGuest: true });
+const player = (id: string): Player => ({ id, name: id, avatarUrl: null });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Two ready players with `gameId`; runs the (zero-length) countdown/flash steps so the round is playing. */

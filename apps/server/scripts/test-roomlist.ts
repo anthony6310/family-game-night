@@ -10,7 +10,7 @@ import { createGameServer } from '../src/server';
 
 let failures = 0;
 const check = (name: string, ok: boolean) => { if (!ok) failures++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); };
-const player = (id: string): Player => ({ id, name: id, avatarUrl: null, isGuest: true });
+const player = (id: string): Player => ({ id, name: id, avatarUrl: null });
 const err = (r: { ok: boolean; error?: string }) => (r.ok ? 'none' : r.error);
 const made = (r: ReturnType<RoomManager['create']>) => { if (!r.ok) throw new Error('create failed: ' + r.error); return r.room.code; };
 

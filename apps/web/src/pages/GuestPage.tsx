@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { DISPLAY_NAME_MAX } from '@fgn/shared';
 import { useAuth } from '../auth/AuthContext';
 
-/** Guests only pick a name. It stays in this browser (localStorage, shared by all its tabs); nothing is saved to the database. */
+/** Everyone only picks a name here (the avatar and color are chosen in the lobby). It stays in this browser (localStorage, shared by all its tabs); nothing is saved anywhere else. */
 export function GuestPage() {
   const navigate = useNavigate();
   const { setGuestName } = useAuth();
@@ -19,7 +19,7 @@ export function GuestPage() {
 
   return (
     <main className="page">
-      <h1>Play as guest</h1>
+      <h1>What's your name?</h1>
       <form onSubmit={onSubmit}>
         <label>
           Your name

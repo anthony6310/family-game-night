@@ -8,12 +8,17 @@ import type { CreatureKind, FishKind } from './config';
  * renaming an event or changing a payload becomes a compile error instead of a runtime bug.
  */
 
-/** Someone in a room. Guests have `isGuest: true` and a temporary id. */
+/** Someone in a room. The id is a signed, browser-kept identity (see auth.ts); the avatar is one of the presets (AVATARS), or null where a stand-in is drawn (a team entry, a test). */
 export interface Player {
   id: string;
   name: string;
   avatarUrl: string | null;
-  isGuest: boolean;
+}
+
+/** What a player may change about themselves, in the lobby only: both parts are optional. */
+export interface ProfileChange {
+  name?: string;
+  avatar?: string; // an AvatarId
 }
 
 /** Host-controlled session settings. */
@@ -584,6 +589,7 @@ export type RoomError =
   | 'ROOM_FULL'
   | 'COLOR_TAKEN' // someone else already has that color
   | 'INVALID_COLOR' // not one of PLAYER_COLORS
+  | 'INVALID_PROFILE' // an empty or unusable name, or an avatar that is not one of the presets
   | 'NO_SEAT' // a spectator tried to switch to playing (seats are only filled from the line when one opens up)
   | 'NOT_A_SPECTATOR' // only spectators can bet
   | 'INVALID_BET' // not a playing player, or more victory points than the bettor has
@@ -636,11 +642,12 @@ export interface JoinResult {
   room: RoomState;
 }
 
-/** Sent in the connection handshake: an account's access token OR a guest's chosen name. */
+/** Sent in the connection handshake: the player's chosen name and avatar (kept in their browser), and their signed identity token. */
 export interface HandshakeAuth {
-  token?: string;
   guestName?: string;
-  /** A guest's signed identity token (given by the server on a first visit, kept by the browser, sent back on every connection): it is what lets a refreshed page be recognised as the same guest. */
+  /** An AvatarId. Anything else gets a preset picked for them. */
+  avatar?: string;
+  /** The signed identity token (given by the server on a first visit, kept by the browser, sent back on every connection): it is what lets a refreshed page be recognised as the same player. */
   guestToken?: string;
 }
 
@@ -668,6 +675,8 @@ export interface ClientToServerEvents {
   'room:settings': (settings: { gameId?: GameId | typeof RANDOM_GAME; teamSwap?: boolean; name?: string; password?: string | null }, ack?: (res: Ack<null>) => void) => void;
   /** Pick your color (one of PLAYER_COLORS that nobody else has). Lobby/countdown only. It is your color in every game. */
   'player:color': (color: string, ack?: (res: Ack<null>) => void) => void;
+  /** Change your name and/or avatar (a preset id). Lobby/countdown only. */
+  'player:profile': (change: ProfileChange, ack?: (res: Ack<null>) => void) => void;
   'player:ready': (ready: boolean, ack?: (res: Ack<null>) => void) => void;
   /** This phone has the round's game on its screen (under the loading page) and is drawing it smoothly. Sent during the 'starting' step; the round's GO is set once everyone has sent it, or when STARTING_MAX_MS runs out. Refused outside that step. */
   'player:loaded': (ack?: (res: Ack<null>) => void) => void;

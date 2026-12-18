@@ -1,122 +1,73 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import type { Session } from '@supabase/supabase-js';
-import type { Profile } from '@fgn/shared';
-import { supabase } from '../lib/supabase';
+import { AVATARS, isAvatarId, type AvatarId } from '@fgn/shared';
 
-const GUEST_KEY = 'fgn.guestName';
+/**
+ * Who this browser is. There are no accounts and no database: a player is a name and a preset avatar kept in this browser's localStorage (every tab shares them: one browser is one player), plus
+ * the signed identity token the server hands out (kept by RoomContext). The name is asked for once (GuestPage); both can be changed in the lobby (see ProfileEditor), and the room keeps
+ * these in step with what the server accepted.
+ */
+const NAME_KEY = 'fgn.guestName';
+const AVATAR_KEY = 'fgn.avatar';
 
-interface AuthState {
-  /** True until we know the session AND (if logged in) the profile. Guards wait on this. */
-  loading: boolean;
-  session: Session | null;
-  profile: Profile | null;
-  /** An account is "complete" once it has a display name and an avatar. */
-  profileComplete: boolean;
-  /** A guest's name is kept in the browser's localStorage (every tab shares it). Nothing is stored server-side. */
+interface IdentityState {
+  /** The player's name, or null before they have entered one (they are then sent to enter it). */
   guestName: string | null;
+  /** The player's preset avatar. Everyone has one: a random preset is picked the first time. */
+  avatar: AvatarId;
   setGuestName: (name: string | null) => void;
-  refreshProfile: () => Promise<void>;
-  signOut: () => Promise<void>;
+  setAvatar: (avatar: AvatarId) => void;
+  /** Forget the name (the avatar is kept): back to the start page. */
+  forgetMe: () => void;
 }
 
-const AuthContext = createContext<AuthState | null>(null);
+const IdentityContext = createContext<IdentityState | null>(null);
 
-function readGuestName(): string | null {
+function read(key: string): string | null {
   try {
-    return localStorage.getItem(GUEST_KEY); // (shared by every tab of this browser, like the guest's signed id: one browser is one player)
+    return localStorage.getItem(key); // (shared by every tab of this browser, like the signed id)
   } catch {
     return null; // storage can be blocked (private mode)
   }
 }
-
-async function fetchProfile(userId: string): Promise<Profile | null> {
-  const { data } = await supabase
-    .from('profiles')
-    .select('id, display_name, avatar_url')
-    .eq('id', userId)
-    .maybeSingle();
-  return data;
+function write(key: string, value: string | null) {
+  try {
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  } catch {
+    /* ignore: the value still works in memory for this page load */
+  }
+}
+function readAvatar(): AvatarId {
+  const saved = read(AVATAR_KEY);
+  if (isAvatarId(saved)) return saved;
+  const random = AVATARS[Math.floor(Math.random() * AVATARS.length)].id;
+  write(AVATAR_KEY, random);
+  return random;
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session | null>(null);
-  const [sessionReady, setSessionReady] = useState(false);
-  const [profile, setProfile] = useState<Profile | null>(null);
-  // Which user id `profile` was loaded for. Prevents a flash of "no profile" right after login.
-  const [profileFor, setProfileFor] = useState<string | null>(null);
-  const [guestName, setGuestNameState] = useState<string | null>(readGuestName);
+  const [guestName, setGuestNameState] = useState<string | null>(() => read(NAME_KEY));
+  const [avatar, setAvatarState] = useState<AvatarId>(readAvatar);
 
-  // 1) Track the Supabase session. The listener fires on login, logout and token refresh,
-  //    and also when the email-confirmation link brings the user back to the site.
+  // Another tab of this browser changed the name or avatar: this one follows (it is one player).
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setSessionReady(true);
-    });
-    const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
-    return () => data.subscription.unsubscribe();
-  }, []);
-
-  // 2) Load the profile whenever the logged-in user changes.
-  const userId = session?.user.id ?? null;
-  useEffect(() => {
-    if (!userId) {
-      setProfile(null);
-      setProfileFor(null);
-      return;
-    }
-    let cancelled = false;
-    fetchProfile(userId).then((p) => {
-      if (cancelled) return;
-      setProfile(p);
-      setProfileFor(userId);
-    });
-    return () => {
-      cancelled = true;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === NAME_KEY) setGuestNameState(e.newValue);
+      if (e.key === AVATAR_KEY && isAvatarId(e.newValue)) setAvatarState(e.newValue);
     };
-  }, [userId]);
-
-  const refreshProfile = useCallback(async () => {
-    if (userId) setProfile(await fetchProfile(userId));
-  }, [userId]);
-
-  // Another tab of this browser signed in or out as a guest: this one follows (it is one player).
-  useEffect(() => {
-    const onStorage = (e: StorageEvent) => { if (e.key === GUEST_KEY) setGuestNameState(e.newValue); };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  const setGuestName = useCallback((name: string | null) => {
-    setGuestNameState(name);
-    try {
-      if (name) localStorage.setItem(GUEST_KEY, name);
-      else localStorage.removeItem(GUEST_KEY);
-    } catch {
-      /* ignore: the name still works in memory for this page load */
-    }
-  }, []);
+  const setGuestName = useCallback((name: string | null) => { setGuestNameState(name); write(NAME_KEY, name); }, []);
+  const setAvatar = useCallback((next: AvatarId) => { setAvatarState(next); write(AVATAR_KEY, next); }, []);
+  const forgetMe = useCallback(() => setGuestName(null), [setGuestName]);
 
-  const signOut = useCallback(async () => {
-    setGuestName(null);
-    await supabase.auth.signOut();
-  }, [setGuestName]);
-
-  const value: AuthState = {
-    loading: !sessionReady || (userId !== null && profileFor !== userId),
-    session,
-    profile,
-    profileComplete: Boolean(profile?.display_name && profile?.avatar_url),
-    guestName,
-    setGuestName,
-    refreshProfile,
-    signOut,
-  };
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return <IdentityContext.Provider value={{ guestName, avatar, setGuestName, setAvatar, forgetMe }}>{children}</IdentityContext.Provider>;
 }
 
-export function useAuth(): AuthState {
-  const ctx = useContext(AuthContext);
+export function useAuth(): IdentityState {
+  const ctx = useContext(IdentityContext);
   if (!ctx) throw new Error('useAuth must be used inside <AuthProvider>');
   return ctx;
 }

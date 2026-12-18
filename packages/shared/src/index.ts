@@ -1,4 +1,5 @@
 export * from './config';
+export * from './avatars';
 export * from './types';
 export * from './events';
 export * from './games';

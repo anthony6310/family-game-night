@@ -1,3 +1,4 @@
+import TapOverlay from './TapOverlay';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TEAM_COLORS, TEAM_NAMES, type GameAction, type Player, type RoundResult, type TugOfWarView } from '@fgn/shared';
 import { useLatest } from './useLatest';
@@ -77,6 +78,7 @@ export default function TugOfWarScreen({ game, players, colors, selfId, serverNo
     <div className="snow-screen tug-screen">
       <StartCountdown goAt={game.startsAt} serverNow={serverNow} />
       <div className="snow-canvas" ref={container} onPointerDown={onTap} onContextMenu={(e) => e.preventDefault()} />
+      {isPlayer && <TapOverlay label="Tap to pull" active={started && !frozen && !over} roundKey={game.startsAt} />}
 
       <div className="snow-hud">
         <div className="snow-timer">{over ? 'Time!' : Math.ceil(remainingMs / 1000)}</div>
@@ -86,7 +88,6 @@ export default function TugOfWarScreen({ game, players, colors, selfId, serverNo
           <div className="tug-track"><div className="tug-fill" style={{ width: `${share * 100}%`, background: TEAM_COLORS.yellow }} /><div className="tug-rest" style={{ background: TEAM_COLORS.purple }} /></div>
           <span className="tug-total" style={{ color: TEAM_COLORS.purple }}>{purple}</span>
         </div>
-        {isPlayer && myTeam && started && !frozen && !over && <p className="snow-hint" style={{ color: TEAM_COLORS[myTeam] }}>{myTaps === 0 ? `Tap as fast as you can for ${TEAM_NAMES[myTeam]}!` : `${TEAM_NAMES[myTeam]}: pull!`}</p>}
       </div>
 
       {winnerMoment && result && <WinnerBanner result={result} players={players} />}

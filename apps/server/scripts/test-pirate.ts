@@ -122,7 +122,7 @@ check('the ball is in the air and has not scored yet', !!flying && flying.hit &&
 t = run(s, t, Math.floor((flying.endAt - t - 30) / 25) * 25);
 check('...it has still not scored just before it lands', view(s).players.a.hits === 0);
 t = run(s, t, 100);
-check('...it counts the moment it lands: one hit for the cannon (and, with no points to take off yet, the team totals stay 0)', view(s).players.a.hits === 1 && view(s).totals.yellow === 0 && view(s).totals.purple === 0 && eng.scores(s).a === 1);
+check('...it counts the moment it lands: a hit on the enemy ship is worth 2 points: 2 for the cannon and 2 for its team', view(s).players.a.hits === 2 && view(s).totals.yellow === 2 && view(s).totals.purple === 0 && eng.scores(s).a === 2);
 check('a hit on a ship is a hit wherever it lands (the view says where, in the ship\'s own frame)', !!flying.hitLocal && Math.abs(flying.hitLocal[0]) < 19);
 // a miss scores nothing
 s = fresh();
@@ -288,13 +288,8 @@ check('a player who leaves goes quiet but the ship keeps its crew slots', view(s
   check('the room is told the team totals (not just the sum of the players)', e2.teamScores!(st).yellow === 6 && e2.teamScores!(st).purple === 0);
   push(fake('b', 'purple', null, T0 + 6000), fake('b', 'purple', null, T0 + 6100));
   e2.tick!(st, 0.025, T0 + 6200);
-  check('a hit on the enemy ship takes a point off the enemy team\'s score (6 - 2 = 4) and counts for the cannon', sv(st).totals.yellow === 4 && sv(st).totals.purple === 0 && sv(st).players.b.hits === 2);
+  check('a hit on the enemy ship adds 2 points to the shooter\'s team (purple 2 x 2 = 4) and nothing comes off the enemy (yellow stays 6)', sv(st).totals.yellow === 6 && sv(st).totals.purple === 4 && sv(st).players.b.hits === 4);
   NPC_KINDS.small.extraShots = savedExtra;
-  push(fake('b', 'purple', null, T0 + 6300), fake('b', 'purple', null, T0 + 6400));
-  e2.tick!(st, 0.025, T0 + 6500);
-  push(fake('b', 'purple', null, T0 + 6500), fake('b', 'purple', null, T0 + 6600), fake('b', 'purple', null, T0 + 6700), fake('b', 'purple', null, T0 + 6800), fake('b', 'purple', null, T0 + 6900));
-  e2.tick!(st, 0.025, T0 + 7000);
-  check('...and a team\'s score never goes below 0', sv(st).totals.yellow === 0);
 }
 
 // ================= the whale sinks the merchant ships that are left =================

@@ -1,3 +1,4 @@
+import { ActionZone } from './ActionZone';
 import { useLatest } from './useLatest';
 import { StartCountdown, introProgress } from './StartCountdown';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -117,19 +118,15 @@ export default function PirateScreen({ game, players, colors, selfId, serverNow,
           <div className="tug-track"><div className="tug-fill" style={{ width: `${share * 100}%`, background: TEAM_COLORS.yellow }} /><div className="tug-rest" style={{ background: TEAM_COLORS.purple }} /></div>
           <span className="tug-total" style={{ color: TEAM_COLORS.purple }}>{purple}</span>
         </div>
-        {isPlayer && myTeam && started && !frozen && me && me.hits === 0 && <p className="snow-hint" style={{ color: TEAM_COLORS[myTeam] }}>Sink the merchant ships that sail past: every hit scores a point and the hit that sinks one scores its big bonus · aim with the stick, then FIRE, and lead the ship · {TEAM_NAMES[myTeam]}</p>}
-        {isPlayer && started && !frozen && remainingMs > 0 && game.npcSeconds > 0 && (serverNow() - game.startsAt) / 1000 >= game.npcSeconds && (serverNow() - game.startsAt) / 1000 < game.npcSeconds + 5 && <p className="snow-hint" style={{ color: myTeam ? TEAM_COLORS[myTeam] : undefined }}>BROADSIDES! The ships are closing in: every hit on the enemy ship takes a point off their score</p>}
+        {isPlayer && started && !frozen && remainingMs > 0 && game.npcSeconds > 0 && (serverNow() - game.startsAt) / 1000 >= game.npcSeconds && (serverNow() - game.startsAt) / 1000 < game.npcSeconds + 5 && <p className="snow-hint" style={{ color: myTeam ? TEAM_COLORS[myTeam] : undefined }}>BROADSIDES! The ships are closing in: every hit on the enemy ship scores 2 points</p>}
       </div>
 
       {winnerMoment && result && <WinnerBanner result={result} players={players} />}
 
       {live && (
         <>
-          <Joystick onChange={setStick} className="half-left" />
-          <button className={`pirate-fire${burning ? ' burning' : ready ? ' ready' : ''}`} onPointerDown={(e) => { e.stopPropagation(); fire(); }} disabled={!ready}
-            style={{ ['--p' as string]: `${Math.round(progress * 100)}%` }}>
-            <span>{burning ? 'BURNING' : ready ? 'FIRE' : 'RELOAD'}</span>
-          </button>
+          <Joystick onChange={setStick} className="zone-move" />
+          <ActionZone label={burning ? 'BURNING' : ready ? 'FIRE' : 'RELOAD'} disabled={!ready} progress={ready || burning ? undefined : progress} onPress={fire} />
         </>
       )}
       {!isPlayer && !frozen && <SpectatorControls camera={camera} />}

@@ -133,7 +133,6 @@ export default function PenguinScreen({ game, players, colors, selfId, serverNow
         {!frozen && <BagMeter bag={subjectBag} capacity={game.bagCapacity} flash={flash} />}
         {/* A full bag: your trail disappears and nothing more can be caught until you cash in. This stays up (it doesn't fade like the hint). */}
         {isPlayer && !frozen && selfId && game.skaters[selfId]?.bagFull && <p className="snow-note">Bag full! No trail until you skate home to your igloo</p>}
-        {isPlayer && !frozen && !(selfId && game.skaters[selfId]?.bagFull) && <p className="snow-hint">Loop animals to bag them, then skate home to your igloo to cash in · drag to steer or WASD</p>}
       </div>
 
       {winnerMoment && result && <WinnerBanner result={result} players={players} />}

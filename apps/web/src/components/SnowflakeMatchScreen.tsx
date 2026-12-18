@@ -1,3 +1,4 @@
+import TapOverlay from './TapOverlay';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FLAKE_PICK_GAP_MS, type GameAction, type Player, type RoundResult, type SnowflakeMatchView } from '@fgn/shared';
 import { useLatest } from './useLatest';
@@ -90,11 +91,11 @@ export default function SnowflakeMatchScreen({ game, players, colors, selfId, se
     <div className="snow-screen flake-screen">
       <StartCountdown goAt={game.startsAt} serverNow={serverNow} />
       <div className="snow-canvas" ref={container} onPointerDown={onTap} onContextMenu={(e) => e.preventDefault()} />
+      {isPlayer && <TapOverlay label="Tap to match" active={started && !frozen && !over} roundKey={game.startsAt} />}
       <div className="snow-hud">
         <div className="snow-timer">{over ? 'Time!' : Math.ceil(remainingMs / 1000)}</div>
         <div key={flash.current.n} className={`flake-score ${flash.current.dir}`}>{score}</div>
         {pop && <div key={pop.id} className={pop.good ? 'flake-pop good' : 'flake-pop bad'}>{pop.good ? '+1' : '-1'}</div>}
-        {isPlayer && started && !frozen && !over && mine === 0 && <p className="snow-hint">Tap the falling snowflake that matches the one in your hand!</p>}
       </div>
       {winnerMoment && result && <WinnerBanner result={result} players={players} />}
       {!isPlayer && !frozen && <SpectatorControls camera={camera} />}

@@ -4,6 +4,9 @@ import {
 } from '@fgn/shared';
 import type { GameEngine, TeamContext } from './types';
 
+/** Points a hit on the ENEMY ship is worth to the shooter's team, in the fight at the end (a hit on a merchant ship is 1, plus its sinking bonus). */
+const ENEMY_HIT_POINTS = 2;
+
 export interface PirateConfig {
   durationMs: number;
   /** The whale's three visits (seconds into the round): fixed for a test, or null for no whale. Left out, they are drawn at random for every game. */
@@ -63,10 +66,10 @@ const round3 = (v: V3): V3 => [round(v[0]), round(v[1]), round(v[2])];
 /**
  * THE ROUND IS IN TWO PARTS. The first `npcSeconds` (60): the player ships are far apart, each team has a lane of merchant ships between its ship and the whale's track (the same schedule in both lanes), and sinking one
  * scores for the team: every hit on one is worth 1 point, and the hit that SINKS it adds its points on top: (players in the team + 1) hits for a small one (+3), + 4 for a medium one (+8), + 12 for a large one (+15). They never shoot back, and each lane is out of the other team's range.
- * Then the merchant ships are gone, the player ships close in, and every hit on the enemy ship takes a point off ITS team's score (never below 0).
+ * Then the merchant ships are gone, the player ships close in, and every hit on the enemy ship adds 2 points to the shooter's team (nothing is ever taken off a score).
  * PIRATE BROADSIDE: a team game (GAME_RULES.md #17). Two pirate ships rock on the sea; every player has their own cannon and aims it with the stick (the aim keeps working while the wick burns).
  * Fire lights the wick; WICK_MS later the cannon fires, and RELOAD_MS after that it can fire again. The ships' rocking is a pure function of the round's clock, so a whole shot (and whether it hits
- * the enemy ship) is worked out at the moment of launch; the hit scores when the ball arrives, one point for the team wherever it lands. The engine reports each player's hits; the room adds
+ * the enemy ship) is worked out at the moment of launch; the hit scores when the ball arrives, wherever it lands: 2 points for the team in the fight, 1 on a merchant ship. The engine reports each player's hits; the room adds
  * them up per team and decides the winning team, so `getWinner` has no single winner to name. Only hits that arrive before the clock runs out count.
  */
 export function createPirateBroadside(options: Partial<PirateConfig> = {}): GameEngine<PirateState> {
@@ -144,7 +147,7 @@ export function createPirateBroadside(options: Partial<PirateConfig> = {}): Game
         }
       };
       // Balls arrive in the order they land (not the order they were fired). A hit on a merchant ship is 1 point for the team and counts towards sinking it (the hit that sinks it adds the ship's points on top); a hit on the
-      // enemy ship takes a point off the enemy's score. Only hits that arrive before the clock runs out count.
+      // enemy ship is worth ENEMY_HIT_POINTS (2) for the shooter's team. Only hits that arrive before the clock runs out count.
       for (const s of [...state.shots].sort((a, b) => a.endAt - b.endAt)) {
         if (s.scored || now < s.endAt) continue;
         if (s.endAt >= clearMs) clearSea(); // (a ball landing after the splash finds the ships already sunk)
@@ -163,9 +166,8 @@ export function createPirateBroadside(options: Partial<PirateConfig> = {}): Game
             if (owner) owner.hits += NPC_KINDS[npc.kind].points;
           }
         } else {
-          const other = enemyOf(s.team);
-          state.teamScore[other] = Math.max(0, state.teamScore[other] - 1); // (a hit in the fight: a point off the team that was hit)
-          if (owner) owner.hits++;
+          state.teamScore[s.team] += ENEMY_HIT_POINTS; // (a hit on the enemy ship in the fight: points for the team that landed it)
+          if (owner) owner.hits += ENEMY_HIT_POINTS;
         }
       }
       if (now >= clearMs) clearSea();

@@ -123,7 +123,6 @@ export default function SnowballScreen({ game, players, colors, selfId, serverNo
           ))}
         </ul>
         {!frozen && subjectBall && <StaminaBar stamina={subjectBall.stamina} startAt={game.staminaStart} sprinting={subjectBall.sprinting} recovering={subjectBall.escape} />}
-        {isPlayer && !frozen && <p className="snow-hint">Drag to steer · WASD / arrows · hold Shift, Space or the sprint button to sprint</p>}
       </div>
 
       {winnerMoment && result && <WinnerBanner result={result} players={players} />}

@@ -409,7 +409,7 @@ export interface PirateBroadsideView {
   endsAt: number;
   t: number; // the server clock when this view was made
   teams: Record<string, TeamId>;
-  totals: Record<TeamId, number>; // each team's score: merchant ships sunk, less a point for every hit the enemy ship lands on it in the fight (never below 0)
+  totals: Record<TeamId, number>; // each team's score: merchant ships sunk, plus 2 for every hit it lands on the enemy ship in the fight
   /** The sailing phase: for this many seconds the ships are far apart and merchant ships sail between them; then the ships close in and fight. 0 = no merchant ships (the older rules). */
   npcSeconds: number;
   npcs: PirateNpcView[];

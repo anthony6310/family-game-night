@@ -1,3 +1,4 @@
+import { ActionZone } from './ActionZone';
 import { useLatest } from './useLatest';
 import { StartCountdown, introProgress } from './StartCountdown';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -73,7 +74,6 @@ export default function RoachScreen({ game, players, colors, selfId, serverNow, 
   const turnCamera = useCallback((d: number) => { if (!isSandal) scene.current?.turnBy(d); }, [isSandal]);
   const onWorld = useCallback((x: number, z: number) => scene.current?.setSteer(x, z), []);
   const setStick = useRoachSteering(sendAction, getYaw, turnCamera, onWorld, live);
-  const look = useRef<{ id: number; x: number } | null>(null);
 
   // Spectators, and a squashed roach, follow someone.
   const subjects = useMemo(
@@ -134,13 +134,6 @@ export default function RoachScreen({ game, players, colors, selfId, serverNow, 
           </div>
         )}
         {poisoned && !frozen && <p className="roach-poison">POISON! You lose life {1 + POISON_DRAIN} times as fast, and your limit drops to 20 for good. Get out!</p>}
-        {isPlayer && started && !frozen && !squashed && (
-          <p className="snow-hint" style={{ color: isSandal ? TEAM_COLORS.purple : TEAM_COLORS.yellow }}>
-            {isSandal
-              ? (ready ? 'You are the sandal! Squash every roach, or wait for them to starve. Smash the poison bottle to douse a landmark' : stuck ? 'Stuck in the guts! Wait for it to come free' : 'The sandal is coming back up…')
-              : 'You are a roach! Your life runs out: face food while you are next to it to eat and live longer. Keep away from the sandal'}
-          </p>
-        )}
         {squashed && !frozen && <p className="snow-hint">{starved ? 'You starved! Watching the rest of the round' : 'You were squashed! Watching the rest of the round'}</p>}
       </div>
 
@@ -148,21 +141,14 @@ export default function RoachScreen({ game, players, colors, selfId, serverNow, 
 
       {live && (isSandal ? (
         <>
-          <Joystick onChange={setStick} className="half-left" />
-          <div className="roach-tap" onPointerDown={(e) => { e.preventDefault(); smack(); }} aria-label="Tap to smack">
-            <span className={ready && !blocked ? 'roach-tap-hint' : 'roach-tap-hint wait'}>{ready ? (blocked ? 'NO FLOOR THERE' : 'TAP TO SMACK') : stuck ? 'STUCK' : 'RECOVERING'}</span>
-            {!ready && <div className="roach-recover"><div style={{ width: `${Math.round(Math.min(1, left / (stuck ? SMACK_HIT_ARREST_MS : SMACK_MISS_ARREST_MS)) * 100)}%` }} /></div>}
-          </div>
+          <Joystick onChange={setStick} className="zone-move" />
+          <ActionZone label={ready ? (blocked ? 'NO FLOOR THERE' : 'TAP TO SMACK') : stuck ? 'STUCK' : 'RECOVERING'} disabled={!ready}
+            progress={ready ? undefined : Math.min(1, left / (stuck ? SMACK_HIT_ARREST_MS : SMACK_MISS_ARREST_MS))} onPress={smack} />
         </>
       ) : (
         <>
-          <Joystick onChange={setStick} className="half-left" />
-          <div className="roach-look" aria-label="Drag to look around"
-            onPointerDown={(e) => { if (look.current) return; look.current = { id: e.pointerId, x: e.clientX }; e.currentTarget.setPointerCapture(e.pointerId); }}
-            onPointerMove={(e) => { const l = look.current; if (!l || e.pointerId !== l.id) return; turnCamera(-(e.clientX - l.x) * 0.009); l.x = e.clientX; }}
-            onPointerUp={(e) => { if (look.current?.id === e.pointerId) look.current = null; }} onPointerCancel={(e) => { if (look.current?.id === e.pointerId) look.current = null; }}>
-            {started && remainingMs > 0 && <span className="roach-look-hint">DRAG TO LOOK</span>}
-          </div>
+          <Joystick onChange={setStick} className="zone-move" />
+          <Joystick onTurn={(dx) => turnCamera(-dx * 0.009)} className="zone-look" rest="right" />
         </>
       ))}
       {watching && !frozen && subjects.length > 0 && <SpectatorControls camera={camera} />}

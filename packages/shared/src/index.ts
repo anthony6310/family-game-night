@@ -16,3 +16,4 @@ export * from './roachHunt';
 export * from './pole';
 export * from './obstacles';
 export * from './tapLimit';
+export * from './mainGame';

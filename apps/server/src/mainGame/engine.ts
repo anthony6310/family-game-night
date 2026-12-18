@@ -1,0 +1,277 @@
+import {
+  INGREDIENTS, MAIN_GAME_LOG_SIZE, RECIPES, copiesOf, defaultRules, getRecipe,
+  type Card, type MainGameAction, type MainGameError, type MainGameLogEntry, type MainGameRules, type MainGameView, type RecipeId, type Standing,
+} from '@fgn/shared';
+
+/**
+ * THE MAIN GAME'S RULES (docs/reference/main-game.md). A pure module, like the mini-game engines: no timers, no sockets, no clock reads (the caller passes `now`), and the random source is
+ * passed in so tests are exact. Every function returns a NEW state (the old one is never touched), so a state the room keeps and a view it sends can never alias.
+ *
+ * The idea: every player is secretly given a different recipe (5 ingredients). On your turn you have ACTION_POINTS_PER_TURN action points and spend one on each Draw, Play (an ingredient into
+ * your bowl, which everyone can see) or Discard (onto the face-up pile). You can only Play an ingredient your recipe still needs (no decoys): a card you do not need is discarded or traded. You win the moment your bowl holds every ingredient of your recipe, and only by Playing the last one. When everyone has had
+ * a turn the round is complete: the room runs a mini-game and then calls `startNextRound`.
+ */
+
+export type Rng = () => number;
+
+/** A small deterministic random source (for tests and the simulator). */
+export function mulberry32(seed: number): Rng {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** A fair shuffle (Fisher-Yates) into a new array. */
+export function shuffle<T>(items: readonly T[], rng: Rng): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+export interface MainGameState {
+  rules: MainGameRules; // the numbers this match is played with (a copy of the defaults, unless the simulator changed them)
+  order: string[]; // turn order, fixed for the match (players who leave are taken out)
+  acted: string[]; // who has already had their turn this round
+  round: number;
+  roundComplete: boolean;
+  activeIndex: number; // whose turn it is, an index into `order` (meaningless while the round is complete)
+  ap: number;
+  turnEndsAt: number; // absolute server time (ms)
+  deck: Card[]; // the top of the deck is the END of the array
+  discard: Card[]; // face up, oldest first
+  hands: Record<string, Card[]>;
+  bowls: Record<string, Card[]>;
+  recipes: Record<string, RecipeId>;
+  vp: Record<string, number>;
+  winnerId: string | null;
+  log: MainGameLogEntry[];
+  logSeq: number;
+  reshuffles: number; // how many times the discard pile was shuffled back into the deck (the simulator reads it)
+}
+
+export type Result = { state: MainGameState; error?: MainGameError };
+
+// ---------- making a match ----------
+
+/**
+ * A fresh match: a shuffled deck (copiesOf each ingredient), a DIFFERENT random recipe for every player, a random turn order, and START_HAND cards each. At most as many players as there are
+ * recipes (the room holds at most MAX_PLAYERS, which a test checks is not more). `rules` overrides some of the numbers (the simulator does; the room never does).
+ */
+export function createMainGame(playerIds: readonly string[], now: number, rng: Rng = Math.random, rules: Partial<MainGameRules> = {}): MainGameState {
+  const r: MainGameRules = { ...defaultRules(), ...rules };
+  if (playerIds.length < 1 || playerIds.length > RECIPES.length) throw new Error(`The main game needs 1 to ${RECIPES.length} players`);
+  if (new Set(playerIds).size !== playerIds.length) throw new Error('Player ids must be different');
+  let nextId = 1;
+  const cards: Card[] = [];
+  for (const { id } of INGREDIENTS) for (let i = 0; i < copiesOf(id, r.extraCopies); i++) cards.push({ id: nextId++, ingredient: id });
+  const deck = shuffle(cards, rng);
+  const order = shuffle(playerIds, rng);
+  const recipeDeal = shuffle(RECIPES.map((r) => r.id), rng);
+  const state: MainGameState = {
+    rules: r, order, acted: [], round: 1, roundComplete: false, activeIndex: 0, ap: r.actionPoints, turnEndsAt: now + r.turnSeconds * 1000,
+    deck, discard: [], hands: {}, bowls: {}, recipes: {}, vp: {}, winnerId: null, log: [], logSeq: 0, reshuffles: 0,
+  };
+  order.forEach((id, i) => { state.recipes[id] = recipeDeal[i]; state.hands[id] = []; state.bowls[id] = []; state.vp[id] = 0; });
+  for (let n = 0; n < r.startHand; n++) for (const id of order) state.hands[id].push(state.deck.pop()!);
+  return state;
+}
+
+// ---------- reading ----------
+
+/** Whose turn it is, or null while the round is complete, the match is over or nobody is left. */
+export function activePlayer(state: MainGameState): string | null {
+  if (state.winnerId !== null || state.roundComplete) return null;
+  return state.order[state.activeIndex] ?? null;
+}
+
+export const isMatchOver = (state: MainGameState): boolean => state.winnerId !== null;
+
+/** Is there a card to draw (in the deck, or in the discard pile that would be shuffled back into it)? */
+export const canDraw = (state: MainGameState): boolean => state.deck.length + state.discard.length > 0;
+
+/** How many of a player's recipe ingredients their bowl holds. */
+export function matchedCount(state: MainGameState, playerId: string): number {
+  const recipe = state.recipes[playerId] && getRecipe(state.recipes[playerId]);
+  if (!recipe) return 0;
+  const bowl = new Set(state.bowls[playerId].map((c) => c.ingredient));
+  return recipe.ingredients.filter((i) => bowl.has(i)).length;
+}
+
+/** Does this player's recipe still need this ingredient (it is in the recipe and not yet in the bowl)? Only such a card may be played. */
+export function stillNeeds(state: MainGameState, playerId: string, ingredient: string): boolean {
+  const recipe = getRecipe(state.recipes[playerId]);
+  return (recipe.ingredients as readonly string[]).includes(ingredient) && !state.bowls[playerId].some((c) => c.ingredient === ingredient);
+}
+
+/** Everyone's progress, most matched first (ties keep the turn order). The leaderboard at the end of a match. */
+export function standings(state: MainGameState): Standing[] {
+  return state.order
+    .map((playerId) => ({ playerId, recipe: state.recipes[playerId], matched: matchedCount(state, playerId), needed: getRecipe(state.recipes[playerId]).ingredients.length }))
+    .sort((a, b) => b.matched - a.matched); // (Array.sort is stable)
+}
+
+// ---------- doing things ----------
+
+function note(s: MainGameState, playerId: string, kind: MainGameLogEntry['kind'], ingredient?: MainGameLogEntry['ingredient']) {
+  s.log.push({ seq: ++s.logSeq, playerId, kind, ...(ingredient ? { ingredient } : {}) });
+  if (s.log.length > MAIN_GAME_LOG_SIZE) s.log.splice(0, s.log.length - MAIN_GAME_LOG_SIZE);
+}
+
+/** Starts the turn of the first player in the order who has not had one this round, or completes the round if there is none. */
+function startTurn(s: MainGameState, now: number) {
+  const next = s.order.findIndex((id) => !s.acted.includes(id));
+  if (next === -1) { s.roundComplete = true; s.ap = 0; return; }
+  s.activeIndex = next;
+  s.ap = s.rules.actionPoints;
+  s.turnEndsAt = now + s.rules.turnSeconds * 1000;
+}
+
+function endTurn(s: MainGameState, now: number) {
+  s.acted.push(s.order[s.activeIndex]);
+  startTurn(s, now);
+}
+
+/** Takes the top card (shuffling the discard pile back in first if the deck is empty). The caller has checked `canDraw`. */
+function takeCard(s: MainGameState, rng: Rng): Card {
+  if (s.deck.length === 0) { s.deck = shuffle(s.discard, rng); s.discard = []; s.reshuffles++; }
+  return s.deck.pop()!;
+}
+
+/**
+ * One action by one player. Refused (with the reason, and the state unchanged) unless it is that player's turn, the match is going, and the action is allowed. Winning happens here and only
+ * here: playing a card that completes your recipe.
+ */
+export function applyAction(state: MainGameState, playerId: string, action: MainGameAction, now: number, rng: Rng = Math.random): Result {
+  const refuse = (error: MainGameError): Result => ({ state, error });
+  if (state.winnerId !== null) return refuse('MATCH_OVER');
+  if (!(playerId in state.hands)) return refuse('NOT_A_PLAYER');
+  if (state.roundComplete) return refuse('ROUND_COMPLETE');
+  if (activePlayer(state) !== playerId) return refuse('NOT_YOUR_TURN');
+  const type = (action as { type?: unknown } | null)?.type;
+  if (type === 'endTurn') { const s = structuredClone(state); note(s, playerId, 'pass'); endTurn(s, now); return { state: s }; }
+  if (state.ap < 1) return refuse('NO_ACTION_POINTS');
+  if (type === 'draw') {
+    if (state.hands[playerId].length >= state.rules.handLimit) return refuse('HAND_FULL');
+    if (!canDraw(state)) return refuse('NOTHING_TO_DRAW');
+    const s = structuredClone(state);
+    s.hands[playerId].push(takeCard(s, rng));
+    s.ap--;
+    note(s, playerId, 'draw');
+    return { state: s };
+  }
+  if (type === 'play' || type === 'discard') {
+    const cardId = (action as { cardId?: unknown }).cardId;
+    const at = typeof cardId === 'number' ? state.hands[playerId].findIndex((c) => c.id === cardId) : -1;
+    if (at === -1) return refuse('NO_SUCH_CARD');
+    if (type === 'play' && !stillNeeds(state, playerId, state.hands[playerId][at].ingredient)) return refuse('NOT_NEEDED');
+    const s = structuredClone(state);
+    const [card] = s.hands[playerId].splice(at, 1);
+    s.ap--;
+    if (type === 'discard') { s.discard.push(card); note(s, playerId, 'discard', card.ingredient); return { state: s }; }
+    s.bowls[playerId].push(card);
+    note(s, playerId, 'play', card.ingredient);
+    if (matchedCount(s, playerId) === getRecipe(s.recipes[playerId]).ingredients.length) { s.winnerId = playerId; note(s, playerId, 'win'); }
+    return { state: s };
+  }
+  return refuse('BAD_ACTION');
+}
+
+/** `applyAction` without the reason (the contract the mini-game engines use: the same state back means "not allowed"). */
+export const reduce = (state: MainGameState, playerId: string, action: MainGameAction, now: number, rng?: Rng): MainGameState => applyAction(state, playerId, action, now, rng).state;
+
+/**
+ * The active player's turn ran out (`now` is at or past `turnEndsAt`): they draw a card if they still can (an action point, room in their hand, a card to draw) and the turn passes.
+ * Called by the room's turn timer. Before the time is up nothing happens.
+ */
+export function expireTurn(state: MainGameState, now: number, rng: Rng = Math.random): MainGameState {
+  const who = activePlayer(state);
+  if (who === null || now < state.turnEndsAt) return state;
+  const s = structuredClone(state);
+  if (s.ap >= 1 && s.hands[who].length < s.rules.handLimit && canDraw(s)) { s.hands[who].push(takeCard(s, rng)); s.ap--; }
+  note(s, who, 'timeout');
+  endTurn(s, now);
+  return s;
+}
+
+/** The active player's turn is passed without anything happening (their phone is offline: the room does this so nobody waits for them). */
+export function skipTurn(state: MainGameState, now: number): MainGameState {
+  const who = activePlayer(state);
+  if (who === null) return state;
+  const s = structuredClone(state);
+  note(s, who, 'pass');
+  endTurn(s, now);
+  return s;
+}
+
+/** The mini-game is over: the next round starts, in the same turn order. Does nothing unless the round is complete. */
+export function startNextRound(state: MainGameState, now: number): MainGameState {
+  if (!state.roundComplete || state.winnerId !== null) return state;
+  const s = structuredClone(state);
+  s.round++;
+  s.roundComplete = false;
+  s.acted = [];
+  startTurn(s, now);
+  return s;
+}
+
+/** Adds victory points (what a mini-game paid out). */
+export function addVp(state: MainGameState, awards: Record<string, number>): MainGameState {
+  const s = structuredClone(state);
+  for (const [id, points] of Object.entries(awards)) if (id in s.vp) s.vp[id] = Math.max(0, s.vp[id] + points);
+  return s;
+}
+
+/**
+ * A player left (the Leave button, a kick, or a connection that stayed away too long): their hand and their bowl go onto the discard pile, they leave the turn order, and if it was their turn the
+ * next player's turn starts. If nobody is left who has not had a turn, the round is complete.
+ */
+export function removePlayer(state: MainGameState, playerId: string, now: number): MainGameState {
+  if (!(playerId in state.hands) || state.winnerId !== null) return state; // (once the match is won nothing changes: the room handles who is still in the room)
+  const s = structuredClone(state);
+  const wasActive = activePlayer(s) === playerId;
+  const stillActive = wasActive ? null : activePlayer(s);
+  s.discard.push(...s.hands[playerId], ...s.bowls[playerId]);
+  for (const table of [s.hands, s.bowls, s.recipes, s.vp] as Record<string, unknown>[]) delete table[playerId];
+  s.order = s.order.filter((id) => id !== playerId);
+  s.acted = s.acted.filter((id) => id !== playerId);
+  note(s, playerId, 'left');
+  if (s.roundComplete) return s;
+  if (wasActive) startTurn(s, now);
+  else if (stillActive !== null) s.activeIndex = s.order.indexOf(stillActive);
+  if (!s.roundComplete && s.order.every((id) => s.acted.includes(id))) s.roundComplete = true;
+  return s;
+}
+
+// ---------- what a player is sent ----------
+
+/**
+ * The view for ONE player. Their own hand and recipe are in it; everyone else's hand is only a count and their recipe is not there at all (everyone's recipe is revealed only once the match is won).
+ * Copies everything, so it can be sent and kept without ever aliasing the state.
+ */
+export function viewFor(state: MainGameState, playerId: string): MainGameView {
+  const players: MainGameView['players'] = {};
+  for (const id of state.order) players[id] = { handCount: state.hands[id].length, bowl: state.bowls[id].map((c) => c.ingredient), vp: state.vp[id] };
+  return {
+    round: state.round,
+    order: [...state.order],
+    activeId: activePlayer(state),
+    ap: state.ap,
+    turnEndsAt: state.turnEndsAt,
+    roundComplete: state.roundComplete,
+    winnerId: state.winnerId,
+    deckCount: state.deck.length,
+    discard: state.discard.map((c) => c.ingredient),
+    players,
+    you: playerId in state.hands ? { hand: state.hands[playerId].map((c) => ({ ...c })), recipe: state.recipes[playerId] } : null,
+    recipes: state.winnerId !== null ? { ...state.recipes } : null,
+    log: state.log.map((e) => ({ ...e })),
+  };
+}

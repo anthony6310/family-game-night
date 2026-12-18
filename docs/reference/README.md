@@ -11,7 +11,7 @@ These are **living guides, not law**. Align with them when practical. When a fea
 | [mini-game-pipeline.md](mini-game-pipeline.md) | adding or changing a mini-game, or anything that wraps one (the loading step, the opening and finish standards, teams, which UI to reuse) |
 | [room-and-lobby.md](room-and-lobby.md) | touching the room state machine, the server timers, the lobby, joining and leaving, reconnecting, or who a player is |
 | [3d-scenes-and-assets.md](3d-scenes-and-assets.md) | building or reusing three.js scenes, name tags, kitchen and character assets, camera fitting |
-| `main-game.md` | (created in MVP 3 of the main game migration) the main game: rules, state, privacy, screens |
+| [main-game.md](main-game.md) | working on the main game (the hidden-recipe card game around the mini-games): rules, state and privacy, the numbers and the simulator |
 
 ## Where the older, longer documents are
 

@@ -34,8 +34,8 @@ Existing phases that go away: `underdog`, the host-run `teams` step, `session-ov
 | Topic | Decision |
 |---|---|
 | Recipes | 8 recipes, 5 ingredients each, ingredients overlap, recipes distinct, one recipe per player |
-| Deck | Enough copies that any 8 players can all finish; hand limit 7; starting hand 3; empty deck is refilled by shuffling the discard pile back in |
-| Playing a card | Goes into your bowl (public). Win only on playing your last needed ingredient |
+| Deck | Enough copies that any 8 players can all finish; hand limit 6; starting hand 3; empty deck is refilled by shuffling the discard pile back in |
+| Playing a card | Only an ingredient your recipe still needs; it goes into your bowl (public). Win only on playing your last needed ingredient |
 | AP | Spent on Play, Draw, Discard (1 card) and a completed Trade only. Shop is free to open |
 | Trade | Trade table shows both offers to both players; both accept = done and 1 AP; decline/cancel = no AP. Others see only the VP amount |
 | Shop (start) | Play an extra card, +1 action, swap cards with another player |
@@ -50,7 +50,7 @@ Existing phases that go away: `underdog`, the host-run `teams` step, `session-ov
 ## Confirmed rules (your answers to my assumptions)
 
 1. **2 AP per turn.** Approved (a tunable constant).
-2. **Discard.** Any ingredient can be played into your bowl, even one you do not need (a decoy that stays there). To fix hitting the hand limit, a player can also **discard 1 card for 1 AP** (into the discard pile). So AP is spent on Draw, Play, Discard and a completed Trade.
+2. **Discard, and no decoys (updated after the MVP 3 simulation).** You can only Play an ingredient your recipe still needs; a card you do not need is **discarded for 1 AP** (into the discard pile) or traded. The hand limit is **6** (was 7). So AP is spent on Draw, Play, Discard and a completed Trade.
 3. **No deck-out ending.** When the deck is empty the discard pile is shuffled back into it and the match goes on until someone wins. If the deck and the discard pile are both empty, Draw is simply unavailable until a card is discarded.
 4. **Balance is the unknown we tune first.** MVP 3 ships a bot simulator so copies / AP / start hand are tuned with numbers before any UI.
 5. **VP:** mini-game 1st = 3, 2nd = 2, 3rd = 1 (ties share the higher value); in a team game every member of the winning team gets 3; a draw gives nothing. VP reset every match.

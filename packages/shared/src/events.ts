@@ -47,12 +47,13 @@ export const RANDOM_GAME = 'random';
  * 'teams'     (only when the Random tile landed on a TEAM game) the round pauses so the players can manage the teams; the host starts it (no Ready step)
  * 'starting'  the flash step (like a loading screen): the screen flashes and fades to a plain page, and the round begins almost at the end of the
  *             flash (see START_FLASH_* in config.ts). Nobody can play yet.
+ * 'briefing'  (main game, between a round of turns and its mini-game) the mini-game was picked: its description, the teams if it is a team game, and everyone readies up (or the timer readies them)
  * 'opening'   (main game) the match is being set up: a short sequence before the first turn (a placeholder until MVP 6)
  * 'turns'     (main game) the players take their turns, one at a time (`RoomState.main`)
  * 'leaderboard' (main game) someone completed their recipe: the match is over (a placeholder until MVP 9); the host starts a new game or closes the room
  * 'session-over' the host ended the session (or the room emptied): the player with the most wins is crowned
  */
-export type RoomPhase = 'lobby' | 'countdown' | 'roulette' | 'teams' | 'starting' | 'playing' | 'finish' | 'results' | 'opening' | 'turns' | 'leaderboard' | 'session-over';
+export type RoomPhase = 'lobby' | 'countdown' | 'roulette' | 'teams' | 'starting' | 'playing' | 'finish' | 'results' | 'opening' | 'turns' | 'briefing' | 'leaderboard' | 'session-over';
 
 /** 'main': the main game (the real flow). 'arcade': the old flow (the host picks a mini-game, everyone readies up, it runs, back to the lobby), kept for the tests and for developing mini-games (server option `arcade`, env ARCADE=1). */
 export type RoomMode = 'main' | 'arcade';
@@ -484,6 +485,8 @@ export interface RoundResult {
   scores: Record<string, number>; // playerId -> that round's score (taps)
   /** Team games only (otherwise null): which team won (null = a draw), each team's total, and who was on each team. Every member of the winning team won (`winnerId` / `winner` stay null). */
   team: { winner: TeamId | null; totals: Record<TeamId, number>; members: Record<TeamId, string[]>; names: Record<TeamId, string> } | null;
+  /** The main game: the victory points this round paid, by player id (only those who earned any). Absent in the arcade flow. */
+  vp?: Record<string, number>;
 }
 
 /** Everything a phone needs to draw the lobby. The server sends a fresh copy on every change. */
@@ -493,6 +496,8 @@ export interface RoomState {
   main: MainGameView | null;
   /** Server clock when the opening sequence ends and the first turn starts, or null. */
   openingEndsAt: number | null;
+  /** Server clock when the pre-game step ends and everyone is readied by itself, or null. */
+  briefingEndsAt: number | null;
   code: string;
   name: string; // what the room is called in the list
   hasPassword: boolean; // (the password itself never leaves the server)
@@ -574,6 +579,8 @@ export interface RoomListing {
   members: number; // everyone in it
   capacity: number; // MAX_PLAYERS
   full: boolean;
+  /** Can someone join it now? (Not while a round or a match is running, and not when it is full.) */
+  open: boolean;
   gameName: string | null;
   phase: RoomPhase;
 }

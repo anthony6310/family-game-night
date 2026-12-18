@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { STARTING_MAX_MS, TEAM_COLORS, getGame, type GameId } from '@fgn/shared';
 import { RouletteScreen } from '../components/GameCarousel';
 import { MainGamePlaceholder } from '../components/MainGamePlaceholder';
+import { MiniGameBriefing } from '../components/MiniGameBriefing';
 import { ResultsScreen } from '../components/ResultsScreen';
 import { SessionOverScreen } from '../components/SessionOverScreen';
 import { waitUntilSettled } from '../lib/settle';
@@ -192,6 +193,10 @@ export function LobbyPage() {
   // The main game: the opening, the turns and the leaderboard (a plain placeholder screen until the 3D table of MVP 7).
   if (room.main && (room.phase === 'opening' || room.phase === 'turns' || room.phase === 'leaderboard')) {
     return <MainGamePlaceholder room={room} main={room.main} selfId={selfId} serverNow={serverNow} error={error} run={run} onLeave={leave} />;
+  }
+  // The main game's mini-game, before it starts: the pre-game step and its countdown (a countdown with a match running is always a mini-game's; the lobby's has no match yet).
+  if (room.main?.roundComplete && (room.phase === 'briefing' || room.phase === 'countdown')) {
+    return <MiniGameBriefing room={room} selfId={selfId} serverNow={serverNow} error={error} images={GAME_IMAGES} run={run} onLeave={leave} />;
   }
   // The Random tile's roulette (after the countdown): the host's options are gone; everyone, host included, watches the carousel spin and slow onto the game that was chosen.
   if (room.phase === 'roulette' && room.roulette) {

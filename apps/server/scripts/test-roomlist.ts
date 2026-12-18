@@ -58,7 +58,7 @@ check('the default room name is "Game Room"', DEFAULT_ROOM_NAME === 'Game Room')
   const b = made(rooms.create(player('hostB'), { name: 'Second' }));
   rooms.setSettings('hostB', { gameId: 'fishing' });
   const list = rooms.list();
-  check('the list has every room, with only public information', list.length === 2 && list.every((r) => Object.keys(r).sort().join() === ['capacity', 'code', 'full', 'gameName', 'hasPassword', 'hostName', 'members', 'name', 'phase'].sort().join()));
+  check('the list has every room, with only public information', list.length === 2 && list.every((r) => Object.keys(r).sort().join() === ['capacity', 'code', 'full', 'gameName', 'hasPassword', 'hostName', 'members', 'name', 'open', 'phase'].sort().join()));
   const first = list.find((r) => r.code === a)!;
   check('...a locked room shows a lock, its host and its member count', first.name === 'First' && first.hasPassword && first.hostName === 'hostA' && first.members === 1 && first.capacity === MAX_PLAYERS && !first.full);
   check('...and the game the host picked', list.find((r) => r.code === b)!.gameName === 'Fishing');

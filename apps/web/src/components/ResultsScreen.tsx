@@ -24,6 +24,9 @@ export function ResultsScreen({ room, selfId, error, serverNow, onSkip }: Props)
   const secondsLeft = Math.ceil(useRemainingMs(room.resultsEndsAt ?? 0, serverNow) / 1000);
 
   const team = result.team;
+  const vp = result.vp; // (the main game pays victory points by place; the old flow gives the winner one point)
+  const points = vp ? `+${Object.values(vp)[0] ?? 3} VP` : '+1 point';
+  const winnerPoints = vp && winner ? `+${vp[winner.id] ?? 3} VP` : '+1 point';
   return (
     <main className="page">
       {team ? (
@@ -31,7 +34,7 @@ export function ResultsScreen({ room, selfId, error, serverNow, onSkip }: Props)
           {team.winner ? (
             <>
               <h1 style={{ color: TEAM_COLORS[team.winner] }}><Icon name="trophy" /> {team.names[team.winner]} wins!</h1>
-              <p className="muted">{selfId && team.members[team.winner].includes(selfId) ? "That's your team! +1 point each" : '+1 point for each member'}</p>
+              <p className="muted">{selfId && team.members[team.winner].includes(selfId) ? `That's your team! ${points} each` : `${points} for each member`}</p>
             </>
           ) : (
             <>
@@ -49,7 +52,7 @@ export function ResultsScreen({ room, selfId, error, serverNow, onSkip }: Props)
         <>
           <Avatar url={winner.avatarUrl} name={winner.name} size={96} />
           <h1><Icon name="trophy" /> {winner.name} wins!</h1>
-          <p className="muted">{winner.id === selfId ? "That's you! +1 point" : '+1 point'}</p>
+          <p className="muted">{winner.id === selfId ? `That's you! ${winnerPoints}` : winnerPoints}</p>
         </>
       ) : (
         <>
@@ -64,12 +67,13 @@ export function ResultsScreen({ room, selfId, error, serverNow, onSkip }: Props)
             <Avatar url={byId.get(id)!.avatarUrl} name={byId.get(id)!.name} size={36} />
             <span className="player-name">{byId.get(id)!.name}{id === selfId && ' (you)'}</span>
             <span>{unit ? `${taps} ${unit}` : taps}</span>
-            <span className="badge wins" title="Rounds won this session"><Icon name="trophy" /> {room.scores[id] ?? 0}</span>
+            {vp && <span className="muted">{vp[id] ? `+${vp[id]} VP` : ''}</span>}
+            <span className="badge wins" title={vp ? 'Victory points this match' : 'Rounds won this session'}><Icon name="trophy" /> {room.scores[id] ?? 0}{vp ? ' VP' : ''}</span>
           </li>
         ))}
       </ul>
 
-      <p className="muted">Next up in {secondsLeft}…</p>
+      <p className="muted">{vp ? 'Back to the kitchen' : 'Next up'} in {secondsLeft}…</p>
       {room.hostId === selfId && <button className="link" onClick={onSkip}>Skip</button>}
       {error && <p className="error">{error}</p>}
     </main>

@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import cors from 'cors';
 import express from 'express';
 import { Server } from 'socket.io';
-import type { ClientToServerEvents, HealthResponse, ServerToClientEvents } from '@fgn/shared';
+import type { ClientToServerEvents, GameId, HealthResponse, ServerToClientEvents } from '@fgn/shared';
 import { isAllowedOrigin, parseOrigins } from './origins';
 import { RoomManager, type RoundRecord, type SessionRecord } from './rooms';
 import { registerSockets, type GameServer } from './sockets';
@@ -10,7 +10,7 @@ import { registerSockets, type GameServer } from './sockets';
 /** Builds the HTTP + WebSocket server without starting it, so tests can run it on any port. */
 /** Durations can be shortened in tests. `onRound`/`onSession` are optional notifications of what was decided (nothing is saved anywhere; tests spy on them). */
 export function createGameServer(clientOrigins: string, options: {
-    countdownMs?: number; roundMs?: number; snowballMs?: number; finishMs?: number; resultsMs?: number; startingMs?: number; startingMaxMs?: number; introMs?: number; arcade?: boolean; openingMs?: number;
+    countdownMs?: number; roundMs?: number; snowballMs?: number; finishMs?: number; resultsMs?: number; startingMs?: number; startingMaxMs?: number; introMs?: number; arcade?: boolean; openingMs?: number; miniGames?: boolean; briefingMs?: number; rouletteMs?: number; forceRandom?: GameId | null;
     onRound?: (round: RoundRecord) => void; onSession?: (session: SessionRecord) => void;
     reconnectGraceMs?: number;
   } = {}) {

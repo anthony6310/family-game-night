@@ -22,15 +22,15 @@ How a room works from joining to leaving: the server's state machine, its timers
 
 ## Phases
 
-`RoomPhase`: `lobby`, `countdown`, `roulette`, `teams`, `starting`, `playing`, `finish`, `results`, `session-over` (the mini-game phases), and `opening`, `turns`, `leaderboard` (the main game).
+`RoomPhase`: `lobby`, `countdown`, `roulette`, `teams`, `starting`, `playing`, `finish`, `results`, `session-over` (the mini-game phases), and `opening`, `turns`, `briefing`, `leaderboard` (the main game; a mini-game of the main game also uses `roulette`, `countdown`, `starting`, `playing`, `finish` and `results`, and is told apart by `main.roundComplete`).
 
 **Two modes** (`RoomState.mode`, chosen when the server starts: `RoomManager` option `arcade`, env `ARCADE=1` on the dev server). `main` (the default): the room runs the main game. `arcade`: the old flow, where the host picks a mini-game, everyone readies up and it runs; kept for the tests (every old test passes `arcade: true`) and for developing mini-games.
 
-Main game flow (MVP 4; the mini-game between rounds arrives in MVP 5):
+Main game flow:
 
 ```
 lobby --(2+ players, everyone ready)--> countdown (3 s) --> opening (placeholder, 4 s) --> turns --(someone completes their recipe)--> leaderboard --(host: new game)--> lobby
-                      turns: a full round of turns --> the next round starts by itself (MVP 5: a mini-game first)
+                      turns: a full round of turns --> roulette --> briefing (description, teams, everyone Ready or a 60 s timer) --> countdown --> starting --> playing --> finish --> results (VP) --> turns, next round
 ```
 
 Arcade flow:
@@ -55,7 +55,7 @@ lobby --(host: End session)--> session-over --(host: Start new / Close)--> lobby
 
 ## People in a room (today)
 
-- **Everyone plays.** A room holds `MAX_PLAYERS` (8) people and every one of them is a player: there are no spectators, no betting and no underdog (removed in MVP 2 of the main game migration). A room that is in the middle of a round or a match (`teams`, `roulette`, `starting`, `playing`, `finish`, `opening`, `turns`) cannot be joined (`GAME_IN_PROGRESS`); joining in the lobby, countdown, results and session-over steps is fine. A player who was already in comes back with `room:rejoin`, which is not a join. The room list shows these rooms as "Playing now" with Join disabled.
+- **Everyone plays.** A room holds `MAX_PLAYERS` (8) people and every one of them is a player: there are no spectators, no betting and no underdog (removed in MVP 2 of the main game migration). A room that is in the middle of a round or a match (`joinable()`: any match phase except `leaderboard`, and the arcade round phases) cannot be joined (`GAME_IN_PROGRESS`); joining in the lobby, countdown, results and session-over steps is fine. A player who was already in comes back with `room:rejoin`, which is not a join. The room list shows these rooms as "Playing now"; `RoomListing.open` says whether Join works.
 - **Colors:** each member has a unique color from `PLAYER_COLORS` (16), the first free one on joining, changeable in the lobby (`setColor`); the same color in every game.
 - **Teams:** every member gets a team on joining (balanced, random); swappable only when the host turns `teamSwap` on.
 - **Score:** `wins` per player id for the session (rounds won). The session winner is whoever has most; `roster` keeps people who left so their wins still count.

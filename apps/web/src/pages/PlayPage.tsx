@@ -86,7 +86,7 @@ export function PlayPage() {
                   Code {room.code} · Host: {room.hostName} · {room.members}/{room.capacity} · {room.gameName ?? 'No game picked'} · {status(room)}
                 </span>
               </div>
-              <button className="primary" disabled={busy || room.full || !(room.phase === 'lobby' || room.phase === 'countdown' || room.phase === 'results' || room.phase === 'session-over' || room.phase === 'leaderboard')} onClick={() => onJoin(room)}>{room.full ? 'Full' : 'Join'}</button>
+              <button className="primary" disabled={busy || !room.open} onClick={() => onJoin(room)}>{room.full ? 'Full' : 'Join'}</button>
               {asking === room.code && (
                 <form className="room-password" onSubmit={(e) => onSubmitPassword(e, room)}>
                   <input type="password" autoFocus value={typed} maxLength={ROOM_PASSWORD_MAX} placeholder="Password"

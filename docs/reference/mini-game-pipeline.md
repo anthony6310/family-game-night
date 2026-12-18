@@ -80,8 +80,13 @@ Engine test (no sockets), net test (in-process server via `createGameServer` wit
 - Snowball is archived (`archived: true`): hidden from the picker, carousel and Random, but still compiled and tested. Penguin Lasso and Fishing share Snowball's steering hook, so never delete it blindly.
 - Rules 3 (spectators) and 5 (underdog) in `GAME_RULES.md`, and the bet parts of rules 13, 17, 19 and 21, describe features that were removed in MVP 2 of the main game migration. A new game no longer needs spectator support.
 
-## Planned change
+## In the main game (since MVP 5)
 
-The main game will pick a random mini-game (team games included) after every round, replace the host-run team step with a pre-game briefing step, and pay VP instead of one point. This guide gets those updates in MVP 5.
+The pipeline above runs unchanged inside the main game, with these differences (details in `main-game.md`):
+- **Nobody picks the game.** After every round of turns the server picks one at random, any active mini-game that fits the player count, **team games included**; the existing roulette wheel shows which.
+- **A pre-game step (`briefing`) replaces the lobby's ready step and the host-run team step.** Everyone sees the game's description, teams are set there (balanced at random, players may change side, a team is never left empty; one-against-all games draw their side when the round is made), and everyone readies up (or a 60 s timer readies them). Then the same countdown, loading step and game. Screen: `components/MiniGameBriefing.tsx`.
+- **Points are VP.** Free for all: 3 / 2 / 1 by score (ties share the better place; nothing for a draw or a zero score); team games: 3 for every member of the winning team. `RoundResult.vp` carries it; the winner banner and results screen show it.
+- **The game ends, then results, then the match's next round of turns** (not the lobby). If too few players remain, or a team is emptied, the game is simply called off.
+- A game needs nothing new for this: engines, screens, tiles and sounds are untouched. Tests of the mini-game flow itself still run in `arcade` mode.
 
 Last verified: against the code at the start of the main game migration (MVP 0), 2026-12-18.

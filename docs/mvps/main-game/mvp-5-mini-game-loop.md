@@ -1,6 +1,6 @@
 # MVP 5: The mini-game event (roulette, pre-game, VP, next round)
 
-Status: not started. Depends on: MVP 4.
+Status: DONE, waiting for your review. Depends on: MVP 4 (done).
 
 ## Goal
 
@@ -37,3 +37,15 @@ Tests
 ## Risks
 
 - The `countdown` phase is lobby-specific today; making it generic is the main change. Tests that shorten the countdown rely on that; I will keep their behavior.
+
+## What was actually done (differences from the plan above)
+
+- New phase `briefing` (the pre-game step) with its own server timer; the countdown, loading step, game, finish and results are the existing phases, reused. While a mini-game runs the match state stays in the room (`main.roundComplete` is true), which is how the room and the phones tell a mini-game's countdown from the lobby's.
+- The pool is every active mini-game that fits the player count, team games included (11 games; Snowball stays archived). The roulette is the existing wheel (9 s).
+- Briefing: description in full (the games have no separate how-to text, as agreed), teams for a team game (shared out evenly at random, swapping allowed, a side can never be left empty), lone-player explanation for Roach Rumble, Ready, 60 s auto-ready.
+- VP: `freeForAllVp` and `teamVp` (in `packages/shared/src/mainGame/vp.ts`). A zero score earns nothing even in 2nd or 3rd place, and the game's own winner always gets 3. Shown on the winner banner ("+3 VP") and the results screen.
+- The room list has a new `open` flag (can someone join now); the Join button uses it. The lobby's name / avatar / color changes are locked once a match is running.
+- Server options for tests and dev: `miniGames` (false keeps the turn-only tests turn-only), `briefingMs`, `rouletteMs`, `forceRandom` (also `BRIEFING_MS`, `ROULETTE_MS` for the dev server).
+- Tests added: `test:main-minigame` (53 checks, no sockets: the whole event step by step, the payout rules, teams, leaving mid-event, ending, the pool) and `test:main-minigame-net` (one whole round with a real mini-game over sockets). Six deliberate breakages were all caught.
+- Not done (by design): the real screens for the mini-game's surroundings beyond the plain pre-game screen (they come with the 3D work), the how-to texts (later, as agreed).
+

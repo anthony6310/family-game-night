@@ -20,6 +20,8 @@ createGameServer(CLIENT_ORIGIN, {
   startingMs: ms(process.env.STARTING_MS), // (0 = no flash step before a round)
   arcade: process.env.ARCADE === '1', // (ARCADE=1: the old flow, the host picks a mini-game: for developing mini-games)
   openingMs: ms(process.env.OPENING_MS),
+  briefingMs: ms(process.env.BRIEFING_MS),
+  rouletteMs: ms(process.env.ROULETTE_MS),
 }).listen(PORT, () => {
   console.log(`Server listening on http://localhost:${PORT}`);
   // Handy when testing on a phone: the address to type into its browser (the web app finds this server by itself).

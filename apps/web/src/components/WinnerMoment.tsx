@@ -40,7 +40,7 @@ export function WinnerBanner({ result, players }: { result: RoundResult; players
           <span>The winner is</span>
           <strong style={{ color: TEAM_COLORS[team] }}>
             {result.team.names?.[team] ?? TEAM_NAMES[team]}
-            <em className="winner-vp" style={{ fontSize: `${0.5 * vpScale(1)}em`, color: '#fff' }}>+1 each</em>
+            <em className="winner-vp" style={{ fontSize: `${0.5 * vpScale(1)}em`, color: '#fff' }}>+{Object.values(result.vp ?? {})[0] ?? 1}{result.vp ? ' VP' : ''} each</em>
           </strong>
           <p className="winner-underdog">{result.team.members[team].map((id) => names.get(id) ?? 'a player').join(' · ')}</p>
         </div>
@@ -64,7 +64,7 @@ export function WinnerBanner({ result, players }: { result: RoundResult; players
         <span>The winner is</span>
         <strong>
           {result.winner.name}
-          <em className="winner-vp" style={{ fontSize: `${0.5 * vpScale(1)}em` }}>+1</em>
+          <em className="winner-vp" style={{ fontSize: `${0.5 * vpScale(1)}em` }}>+{result.vp?.[result.winner.id] ?? 1}{result.vp ? ' VP' : ''}</em>
         </strong>
       </div>
     </>

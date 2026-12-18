@@ -12,7 +12,7 @@ let failures = 0;
 const check = (name: string, ok: boolean) => { if (!ok) failures++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const httpServer = createGameServer('http://localhost:5173', { countdownMs: 50, openingMs: 100, reconnectGraceMs: 3000 });
+const httpServer = createGameServer('http://localhost:5173', { countdownMs: 50, openingMs: 100, reconnectGraceMs: 3000, miniGames: false });
 await new Promise<void>((r) => httpServer.listen(0, r));
 const serverUrl = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
 

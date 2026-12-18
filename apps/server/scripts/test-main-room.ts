@@ -13,7 +13,7 @@ const errorOf = (r: { ok: boolean; error?: string }) => (r.ok ? 'none' : r.error
 
 /** A room of n players (the first is the host), everyone ready and the countdown over: the match has begun. */
 function start(n: number, options: ConstructorParameters<typeof RoomManager>[0] = {}) {
-  const rooms = new RoomManager({ countdownMs: 0, openingMs: 0, ...options });
+  const rooms = new RoomManager({ countdownMs: 0, openingMs: 0, miniGames: false, ...options });
   const ids = Array.from({ length: n }, (_, i) => `P${i + 1}`);
   const made = rooms.create(player(ids[0]));
   if (!made.ok) throw new Error('create failed');
@@ -45,7 +45,7 @@ function botTurn(m: Match) {
 
 // ---------- lobby, countdown, opening ----------
 {
-  const rooms = new RoomManager({ countdownMs: 0, openingMs: 500 });
+  const rooms = new RoomManager({ countdownMs: 0, openingMs: 500, miniGames: false });
   const made = rooms.create(player('A'));
   if (!made.ok) throw new Error('create failed');
   const code = made.room.code;
@@ -102,7 +102,7 @@ function botTurn(m: Match) {
   while (m.main().round === roundBefore) m.rooms.mainAction(m.active(), end);
   check('when everyone has had a turn the next round starts by itself (the mini-game comes in MVP 5), in the same order', m.main().round === roundBefore + 1 && m.main().order.join() === order.join() && m.active() === order[0] && m.st().roundsPlayed === 1 && m.st().phase === 'turns');
   check('hands carry over between rounds', m.main().hands[first].length >= 3);
-  check('actions in the lobby are refused', (() => { const r = new RoomManager({ countdownMs: 0 }); const c = r.create(player('X')); return c.ok && errorOf(r.mainAction('X', draw)) === 'WRONG_PHASE'; })());
+  check('actions in the lobby are refused', (() => { const r = new RoomManager({ countdownMs: 0, miniGames: false }); const c = r.create(player('X')); return c.ok && errorOf(r.mainAction('X', draw)) === 'WRONG_PHASE'; })());
 }
 
 // ---------- the turn timer ----------
@@ -157,7 +157,7 @@ function botTurn(m: Match) {
   const kicked = k.rooms.leave(victim);
   check('a kicked player is removed like a leaver (the sockets layer takes their connection out)', kicked !== null && kicked.room !== null && !k.st().players.some((p) => p.id === victim) && k.st().phase === 'turns');
   check('...and may join again once the room is back in the lobby', (() => { k.rooms.returnToLobby(host); return k.rooms.join(k.code, player(victim)).ok; })());
-  const lobbyKick = new RoomManager({ countdownMs: 0 });
+  const lobbyKick = new RoomManager({ countdownMs: 0, miniGames: false });
   const lk = lobbyKick.create(player('H')); if (!lk.ok) throw new Error('x');
   lobbyKick.join(lk.room.code, player('G'));
   check('the host can kick in the lobby too', lobbyKick.canKick('H', 'G').ok);

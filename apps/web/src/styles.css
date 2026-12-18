@@ -494,3 +494,8 @@ button.chip { cursor: pointer; }
 .mg-others { display: flex; flex-direction: column; gap: 0.3rem; list-style: none; margin: 0; padding: 0; }
 .mg-others li.active { outline: 2px solid #ffd84a; border-radius: 0.5rem; }
 .mg-log { font-size: 0.85rem; opacity: 0.85; margin: 0; padding-left: 1rem; }
+
+/* The pre-game step of the main game (MiniGameBriefing). */
+.briefing { gap: 0.8rem; }
+.briefing-art { width: min(100%, 22rem); aspect-ratio: 16 / 10; object-fit: cover; border-radius: 0.8rem; }
+.briefing-text { max-width: 30rem; text-align: left; line-height: 1.4; }

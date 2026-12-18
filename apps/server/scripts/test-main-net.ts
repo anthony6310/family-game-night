@@ -89,6 +89,19 @@ try {
   check('garbage is refused and does not crash anything', errorOf(await act(active, { type: 'nope' } as never)) === 'BAD_ACTION' && errorOf(await new Promise<Ack<null>>((r) => active.socket.emit('main:action', null as never, r))) === 'BAD_ACTION');
   check('the active player draws, and everyone sees one more card in their hand', (await act(active, { type: 'draw' })).ok && await until(idle, (s) => s.main!.players[activeId].handCount === 4) && active.latest!.main!.you!.hand.length === 4 && active.latest!.main!.ap === 1);
 
+  // ---- the shop and a trade over sockets ----
+  const third = ps.find((p) => p !== active && p !== idle)!;
+  check('the shop needs VP: with none the purchase is refused', errorOf(await act(active, { type: 'shop', item: 'extraAction' })) === 'NOT_ENOUGH_VP');
+  check('a trade opens for the two of them and everyone is told (with no cards for the third)', (await act(active, { type: 'tradeOpen', partnerId: idle.id })).ok && await until(third, (s) => s.main!.trade !== null) && third.latest!.main!.trade!.cards === null && idle.latest!.main!.trade!.cards !== null);
+  const give = active.latest!.main!.you!.hand[0], get = idle.latest!.main!.you!.hand[0];
+  check('both put a card on the table and both see both sides, the third sees none', (await act(active, { type: 'tradeOffer', cardIds: [give.id], vp: 0 })).ok && (await act(idle, { type: 'tradeOffer', cardIds: [get.id], vp: 0 })).ok
+    && await until(active, (s) => s.main!.trade!.cards![idle.id]?.length === 1) && idle.latest!.main!.trade!.cards![active.id].length === 1 && !JSON.stringify(third.latest!.main).includes(`"id":${give.id},"ingredient"`) && !JSON.stringify(third.states.map((s) => s.main?.trade)).includes('"ingredient"'));
+  check('the third player cannot accept or edit it', errorOf(await act(third, { type: 'tradeAccept' })) === 'NOT_IN_TRADE');
+  check('both accept: the cards change hands and the active player pays an action point', (await act(active, { type: 'tradeAccept' })).ok && (await act(idle, { type: 'tradeAccept' })).ok && await until(active, (s) => s.main!.trade === null)
+    && active.latest!.main!.you!.hand.some((c) => c.id === get.id) && idle.latest!.main!.you!.hand.some((c) => c.id === give.id) && active.latest!.main!.ap === 0);
+  await act(active, { type: 'endTurn' });
+  await until(idle, (s) => s.main!.activeId !== activeId);
+
   // ---- a whole match, played only from what each socket sees ----
   let steps = 0;
   while (a.latest?.phase === 'turns' && steps++ < 600) {

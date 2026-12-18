@@ -1,6 +1,6 @@
 # MVP 8: Shop and trade
 
-Status: not started. Depends on: MVP 7.
+Status: DONE, waiting for your review. Depends on: MVP 7.
 
 ## Goal
 
@@ -30,4 +30,11 @@ Server: trade state machine (reset on edit, decline free, completion costs AP, o
 
 ## Risks
 
-- Hand limit on completion: a trade must not push either hand over 7; the rule is checked at accept time and the table says why it cannot complete.
+- Hand limit on completion: a trade must not push either hand over 6; the rule is checked at accept time and the table says why it cannot complete.
+
+## What was actually done
+
+- Engine: shop (`extraAction`, `extraPlay` with `freePlays`, `swap`), the trade table state machine (`trade` in the state, view `main.trade`, `main.freePlays`), new errors; the trade shares the turn timer (while open `turnEndsAt` = the table's deadline, the turn's remainder is stored). Leaving / skipping closes it. Third players get VP only.
+- Tests: new `test:main-shop` (49 checks incl. reset on edit, free cancel, completion cost, hand limits both sides, timer, leaving, swap randomness, privacy; two mutations caught), plus a shop refusal and a real trade over sockets in `test:main-net`. `test:main`, `test:main-room`, `test:main-minigame` still pass.
+- Web: `ShopSheet`, `TradePanel`, trade camera and offers in `MainGameScene`, feed lines, free-play marker. Checked with a staging page (portrait, trade as a participant, trade as a bystander, shop list). Not played live; the trade camera and layout are first guess.
+- Left for you: delete `apps/web/stage-table.html` and `apps/web/src/stage/` when approved.

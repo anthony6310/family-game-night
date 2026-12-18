@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { HAND_LIMIT, getRecipe, ingredientName, type MainGameLogEntry, type MainGameView, type RoomState } from '@fgn/shared';
+import { HAND_LIMIT, WIN_DISH_AT, getRecipe, ingredientName, type MainGameLogEntry, type MainGameView, type RoomState } from '@fgn/shared';
 import { Avatar } from '../Avatar';
 import { useRemainingMs } from '../Countdown';
 import { Sheet } from '../lobby/Sheet';
 import { FALLBACK_COLOR } from '../playerColors';
+import { useLatest } from '../useLatest';
 import { useRoom } from '../../room/RoomContext';
 import { IngredientIcon } from './IngredientIcon';
+import { Leaderboard } from './Leaderboard';
 import { RecipeCard } from './RecipeCard';
+import { ShopSheet } from './ShopSheet';
+import { TradePanel } from './TradePanel';
 import { MainGameScene, type ScreenPoint } from './MainGameScene';
 
 /**
@@ -24,8 +28,10 @@ interface Props {
   onLeave: () => void;
 }
 
-const describe = (e: MainGameLogEntry, who: string) =>
-  e.kind === 'draw' ? `${who} drew a card` : e.kind === 'play' ? `${who} played ${ingredientName(e.ingredient!)}` : e.kind === 'discard' ? `${who} discarded ${ingredientName(e.ingredient!)}`
+const ITEM_TEXT = { extraAction: 'bought +1 action', extraPlay: 'bought an extra card play', swap: 'swapped cards with' } as const;
+const describe = (e: MainGameLogEntry, who: string, other: string) =>
+  e.kind === 'shop' ? `${who} ${ITEM_TEXT[e.item!]}${e.item === 'swap' ? ` ${other}` : ''}` : e.kind === 'trade' ? `${who} traded with ${other}` : e.kind === 'tradeCancel' ? `The trade with ${other} was called off`
+    : e.kind === 'draw' ? `${who} drew a card` : e.kind === 'play' ? `${who} played ${ingredientName(e.ingredient!)}` : e.kind === 'discard' ? `${who} discarded ${ingredientName(e.ingredient!)}`
     : e.kind === 'pass' ? `${who} passed` : e.kind === 'timeout' ? `${who} ran out of time` : e.kind === 'left' ? `${who} left` : `${who} won!`;
 
 export default function MainGameScreen({ room, main, selfId, serverNow, error, run, onLeave }: Props) {
@@ -35,7 +41,7 @@ export default function MainGameScreen({ room, main, selfId, serverNow, error, r
   const plates = useRef(new Map<string, HTMLElement>());
   const bowlButton = useRef<HTMLButtonElement | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
-  const [panel, setPanel] = useState<null | 'recipe' | 'menu'>(null);
+  const [panel, setPanel] = useState<null | 'recipe' | 'menu' | 'shop' | 'partner'>(null);
   const [confirm, setConfirm] = useState<null | { text: string; yes: () => void }>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -50,6 +56,15 @@ export default function MainGameScreen({ room, main, selfId, serverNow, error, r
   const needs = (ingredient: string) => !!recipe && (recipe.ingredients as readonly string[]).includes(ingredient) && !myBowl.includes(ingredient as never);
   const card = you?.hand.find((c) => c.id === selected) ?? null;
   const orderKey = main.order.join(',');
+  const trade = main.trade;
+  const latest = useLatest(room);
+  const ending = room.phase === 'win' || room.phase === 'leaderboard';
+  const winnerId = main.winnerId, winRecipe = winnerId && main.recipes ? main.recipes[winnerId] : null;
+  const winNow = useRemainingMs(room.winEndsAt ?? 0, serverNow); // (re-draws ten times a second during the win sequence, for the banner)
+  void winNow;
+  const winT = ending && room.winStartsAt !== null ? (serverNow() - room.winStartsAt) / 1000 : 0;
+  const involved = !!trade && !!selfId && (trade.initiatorId === selfId || trade.partnerId === selfId);
+  const others = main.order.filter((id) => id !== selfId);
 
   // The 3D table: built once per set of players (someone leaving rebuilds it, which is rare).
   useEffect(() => {
@@ -70,14 +85,29 @@ export default function MainGameScreen({ room, main, selfId, serverNow, error, r
     sceneRef.current?.setState({ bowls: Object.fromEntries(main.order.map((id) => [id, main.players[id]?.bowl ?? []])), deckCount: main.deckCount, discard: main.discard, activeId: room.phase === 'turns' ? main.activeId : null, log: main.log });
   }, [main, room.phase, orderKey]);
 
+  // The win sequence and the leaderboard: the table scene shows the swirl and the dish, timed on the server's clock.
+  useEffect(() => {
+    if (!ending || !winnerId || !winRecipe) { sceneRef.current?.setWin(null); return; }
+    sceneRef.current?.setWin({ winnerId, recipeId: winRecipe, elapsed: () => (serverNow() - (latest.current.winStartsAt ?? serverNow())) / 1000 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ending, winnerId, winRecipe, orderKey]);
+
   // A card that is gone (played, discarded) or a turn that is over clears the selection.
   useEffect(() => { if (selected !== null && (!myTurn || !card)) setSelected(null); }, [selected, myTurn, card]);
   useEffect(() => { if (!notice) return; const id = setTimeout(() => setNotice(null), 2600); return () => clearTimeout(id); }, [notice]);
 
   const act = useCallback((action: Parameters<typeof mainAction>[0]) => { void run(mainAction(action)); }, [run, mainAction]);
-  const canDraw = myTurn && main.ap > 0 && (you?.hand.length ?? 0) < HAND_LIMIT && main.deckCount + main.discard.length > 0;
-  const canPlay = myTurn && main.ap > 0 && !!card && needs(card.ingredient);
+  const free = myTurn && !trade && main.freePlays > 0;
+  const canDraw = myTurn && !trade && main.ap > 0 && (you?.hand.length ?? 0) < HAND_LIMIT && main.deckCount + main.discard.length > 0;
+  const canPlay = myTurn && !trade && (main.ap > 0 || free) && !!card && needs(card.ingredient);
   const play = () => { if (canPlay && card) act({ type: 'play', cardId: card.id }); };
+  // The trade table in 3D: the camera moves in and the two offers are laid out (the other trader on the left, you on the right).
+  useEffect(() => {
+    if (!trade) { sceneRef.current?.setTrade(null); return; }
+    const [l, r] = involved && selfId ? [trade.initiatorId === selfId ? trade.partnerId : trade.initiatorId, selfId] : [trade.initiatorId, trade.partnerId];
+    const ing = (id: string) => (trade.cards?.[id] ?? []).map((c) => c.ingredient);
+    sceneRef.current?.setTrade({ leftId: l, rightId: r, vp: [trade.vp[l] ?? 0, trade.vp[r] ?? 0], cards: trade.cards ? [ing(l), ing(r)] : null });
+  }, [trade, involved, selfId, orderKey]);
   const last = main.log.slice(-3);
   const activeName = main.activeId ? who(main.activeId) : '';
 
@@ -85,6 +115,17 @@ export default function MainGameScreen({ room, main, selfId, serverNow, error, r
     <div className="table-screen">
       <div className="table-canvas" ref={container} />
 
+      {ending && winnerId && winRecipe && (
+        <header className="win-banner">
+          {winT < WIN_DISH_AT
+            ? <p className="win-small">{who(winnerId) === 'You' ? 'You' : who(winnerId)} completed {who(winnerId) === 'You' ? 'your' : 'their'} recipe!</p>
+            : <><p className="win-small">{who(winnerId) === 'You' ? 'You made' : `${who(winnerId)} made`}</p><h1>{getRecipe(winRecipe).name}</h1></>}
+        </header>
+      )}
+      {ending && <button className="chip win-menu" onClick={() => setPanel('menu')}>Menu</button>}
+      {room.phase === 'leaderboard' && <Leaderboard room={room} main={main} selfId={selfId} error={error} run={run} />}
+
+      {!ending && <>
       <div className="table-plates">
         {main.order.map((id) => {
           const p = names.get(id), view = main.players[id];
@@ -104,7 +145,7 @@ export default function MainGameScreen({ room, main, selfId, serverNow, error, r
       <header className="table-top">
         <div className="table-turn">
           <span className="table-round">Round {main.round}</span>
-          <strong>{myTurn ? 'Your turn' : activeName ? `${activeName} is playing` : '…'}</strong>
+          <strong>{trade ? `${who(trade.initiatorId)} and ${who(trade.partnerId)} are trading` : myTurn ? 'Your turn' : activeName ? `${activeName} is playing` : '…'}</strong>
           <span className={`table-clock${secondsLeft <= 10 ? ' low' : ''}`}>{secondsLeft}s</span>
         </div>
         <div className="table-buttons">
@@ -113,14 +154,17 @@ export default function MainGameScreen({ room, main, selfId, serverNow, error, r
         </div>
       </header>
 
-      <ol className="table-feed" aria-label="What happened">
-        {last.map((e) => <li key={e.seq}>{describe(e, who(e.playerId))}</li>)}
+      <ol className={`table-feed${involved ? " hidden" : ""}`} aria-label="What happened">
+        {last.map((e) => <li key={e.seq}>{describe(e, who(e.playerId), e.otherId ? who(e.otherId) : '')}</li>)}
       </ol>
 
       <footer className="table-hand">
         {(error || notice) && <p className="table-error">{error ?? notice}</p>}
+        {involved && selfId && you ? <TradePanel main={main} selfId={selfId} nameOf={who} hand={you.hand} serverNow={serverNow} act={act} /> : <>
+        {trade && <p className="trade-banner">{who(trade.initiatorId)} offers {trade.vp[trade.initiatorId] ?? 0} VP, {who(trade.partnerId)} offers {trade.vp[trade.partnerId] ?? 0} VP</p>}
         <div className="hand-info">
           <span className="ap" aria-label={`${main.ap} action points`}>{Array.from({ length: Math.max(main.ap, 2) }, (_, i) => <i key={i} className={myTurn && i < main.ap ? 'on' : ''} />)}<small>AP</small></span>
+          {free && <span className="hand-free">Free play x{main.freePlays}</span>}
           <span className="hand-vp">{selfId ? (main.players[selfId]?.vp ?? 0) : 0} VP</span>
           {card && !needs(card.ingredient) && <span className="hand-hint">Not in your recipe: discard it{/* (trading arrives with the shop) */}</span>}
         </div>
@@ -138,13 +182,25 @@ export default function MainGameScreen({ room, main, selfId, serverNow, error, r
         <div className="actions">
           <button className="primary" disabled={!canDraw} onClick={() => act({ type: 'draw' })}>Draw</button>
           <button disabled={!canPlay} onClick={play}>Play</button>
-          <button disabled={!(myTurn && main.ap > 0 && card)} onClick={() => card && act({ type: 'discard', cardId: card.id })}>Discard</button>
-          <button onClick={() => setNotice('Trading arrives soon')}>Trade</button>
-          <button onClick={() => setNotice('The shop arrives soon')}>Shop</button>
-          <button disabled={!myTurn} onClick={() => act({ type: 'endTurn' })}>End turn</button>
+          <button disabled={!(myTurn && !trade && main.ap > 0 && card)} onClick={() => card && act({ type: 'discard', cardId: card.id })}>Discard</button>
+          <button disabled={!!trade} onClick={() => (!myTurn ? setNotice('You can trade on your own turn') : main.ap < 1 ? setNotice('Trading costs an action point') : setPanel('partner'))}>Trade</button>
+          <button disabled={!!trade} onClick={() => (myTurn ? setPanel('shop') : setNotice('You can shop on your own turn'))}>Shop</button>
+          <button disabled={!myTurn || !!trade} onClick={() => act({ type: 'endTurn' })}>End turn</button>
         </div>
+        </>}
       </footer>
 
+      </>}
+
+      {panel === 'shop' && you && <ShopSheet vp={main.players[selfId ?? '']?.vp ?? 0} hand={you.hand} others={others.map((id) => ({ id, name: who(id), handCount: main.players[id]?.handCount ?? 0 }))} onBuy={act} onClose={() => setPanel(null)} />}
+      {panel === 'partner' && (
+        <Sheet title="Trade with whom?" onClose={() => setPanel(null)}>
+          <p className="muted">Both of you put cards and VP on the table; a completed trade costs 1 action point.</p>
+          <ul className="players">
+            {others.map((id) => <li key={id}><span className="player-name">{who(id)}</span><button className="primary" onClick={() => { setPanel(null); act({ type: 'tradeOpen', partnerId: id }); }}>Trade</button></li>)}
+          </ul>
+        </Sheet>
+      )}
       {panel === 'recipe' && recipe && (
         <Sheet title="My recipe" onClose={() => setPanel(null)}>
           <RecipeCard recipe={recipe} have={myBowl} size={46} />

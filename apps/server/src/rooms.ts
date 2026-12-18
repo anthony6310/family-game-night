@@ -7,7 +7,7 @@ import {
   COUNTDOWN_SECONDS, FINISH_SECONDS, RANDOM_GAME, ROULETTE_SECONDS, GAME_INTRO_COUNT_SECONDS, GAME_INTRO_HOLD_SECONDS, ACTIVE_GAMES, GAMES, MAX_PLAYERS, RESULTS_SECONDS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH,
   FLAKE_SECONDS, FROG_SECONDS, GOAT_SECONDS, PIRATE_SECONDS, SHELTER_SECONDS, PENGUIN_SECONDS, SANTA_SECONDS, SNOWBALL_SECONDS, REVEAL_LEAD_MS, STARTING_MAX_MS, STARTING_MS, TAP_RACE_SECONDS, TUG_SECONDS, getGame,
   DEFAULT_ROOM_NAME, MAX_ROOMS, ROOM_NAME_MAX, ROOM_PASSWORD_MAX, type RoomListing,
-  BRIEFING_SECONDS, MIN_MAIN_PLAYERS, OPENING_FLY_SECONDS, OPENING_LEAD_SECONDS, OPENING_ORDER_SECONDS, OPENING_RECIPE_MAX_SECONDS, freeForAllVp, teamVp, type MainGameAction, type RoomMode, type GameAction, type GameId, type GameView, type Player, type RoomError, type RoomPhase, type RoomSettings, type RoomState,
+  BRIEFING_SECONDS, MIN_MAIN_PLAYERS, WIN_SECONDS, OPENING_FLY_SECONDS, OPENING_LEAD_SECONDS, OPENING_ORDER_SECONDS, OPENING_RECIPE_MAX_SECONDS, freeForAllVp, teamVp, type MainGameAction, type RoomMode, type GameAction, type GameId, type GameView, type Player, type RoomError, type RoomPhase, type RoomSettings, type RoomState,
   type RoundResult, TEAM_IDS, TEAM_NAMES, isTeamId, type TeamId,
 } from '@fgn/shared';
 import { createAdoptionDay } from './games/adoptionDay';
@@ -37,6 +37,8 @@ interface Room {
   openingStartsAt: number | null;
   openingRecipeAt: number | null; // when the private recipe step starts
   openingAcked: Set<string>; // who pressed "Got it"
+  winStartsAt: number | null; // the win sequence of the main game: when it started and when the leaderboard takes over
+  winEndsAt: number | null;
   briefingEndsAt: number | null; // when the pre-game step before a mini-game ends (everyone is then readied by itself)
   code: string;
   hostId: string;
@@ -121,10 +123,12 @@ export class RoomManager {
   private miniGames: boolean; // main game: does a mini-game run after every round? (false only in tests of the turns themselves)
   private briefingMs: number; // how long the pre-game step lasts before everyone is readied by itself
   private openingRecipeAfterMs: number | undefined; // tests: when the recipe step starts, from the start of the opening (default: at once)
+  private winMs: number; // how long the win sequence lasts before the leaderboard (tests shorten it)
   private openingMs: number; // how long the opening sequence before the first turn lasts (0 in tests that shorten the countdown, unless they ask)
 
   /** Durations are injectable so tests can run fast. */
-  constructor(options: { countdownMs?: number; roundMs?: number; snowballMs?: number; resultsMs?: number; finishMs?: number; startingMs?: number; startingMaxMs?: number; introMs?: number; rouletteMs?: number; forceRandom?: GameId | null; arcade?: boolean; openingMs?: number; miniGames?: boolean; briefingMs?: number; openingRecipeAfterMs?: number } = {}) {
+  constructor(options: { countdownMs?: number; roundMs?: number; snowballMs?: number; resultsMs?: number; finishMs?: number; startingMs?: number; startingMaxMs?: number; introMs?: number; rouletteMs?: number; forceRandom?: GameId | null; arcade?: boolean; openingMs?: number; miniGames?: boolean; briefingMs?: number; openingRecipeAfterMs?: number; winMs?: number } = {}) {
+    this.winMs = options.winMs ?? (options.countdownMs !== undefined ? 0 : WIN_SECONDS * 1000); // (0: no win sequence, in tests that shorten the countdown, unless they ask)
     this.openingRecipeAfterMs = options.openingRecipeAfterMs;
     this.miniGames = options.miniGames ?? true;
     this.briefingMs = options.briefingMs ?? BRIEFING_SECONDS * 1000;
@@ -200,6 +204,8 @@ export class RoomManager {
       openingStartsAt: null,
       openingRecipeAt: null,
       openingAcked: new Set(),
+      winStartsAt: null,
+      winEndsAt: null,
       briefingEndsAt: null,
       mode: this.arcade ? 'arcade' : 'main',
     };
@@ -240,7 +246,7 @@ export class RoomManager {
 
   /** Can someone join this room right now? Not while a round is running or while a match is (the leaderboard, between matches, is fine). */
   private joinable(room: Room): boolean {
-    if (room.main !== null) return room.phase === 'leaderboard';
+    if (room.main !== null) return room.phase === 'leaderboard'; // (not during the win sequence: it is a few seconds)
     return room.phase === 'lobby' || room.phase === 'countdown' || room.phase === 'results' || room.phase === 'session-over';
   }
 
@@ -836,9 +842,28 @@ export class RoomManager {
     return toState(room);
   }
 
+  /** The win sequence is over: the leaderboard. Same stale-timer guard as the other timers. */
+  finishWin(code: string, expectedEndsAt: number): ServerRoomState | null {
+    const room = this.rooms.get(code);
+    if (!room || room.phase !== 'win' || room.winEndsAt !== expectedEndsAt) return null;
+    this.finishWinNow(room);
+    return toState(room);
+  }
+
+  private finishWinNow(room: Room) {
+    room.phase = 'leaderboard';
+    room.winEndsAt = null;
+  }
+
   /** Someone completed their recipe: the match is over (the leaderboard). Otherwise turns and rounds carry on. */
   private afterMainChange(room: Room) {
-    if (room.main!.winnerId !== null) { room.phase = 'leaderboard'; return; }
+    if (room.main!.winnerId !== null) { // someone completed their recipe: the win sequence, then the leaderboard
+      room.phase = 'win';
+      room.winStartsAt = Date.now();
+      room.winEndsAt = room.winStartsAt + this.winMs;
+      if (this.winMs <= 0) this.finishWinNow(room);
+      return;
+    }
     this.settleTurns(room);
   }
 
@@ -916,7 +941,7 @@ export class RoomManager {
   private afterMatchLeave(room: Room, playerId: string) {
     room.openingAcked.delete(playerId);
     room.main = removeFromMatch(room.main!, playerId, Date.now());
-    if (room.phase === 'leaderboard') return;
+    if (room.phase === 'leaderboard' || room.phase === 'win') return; // (the match is already won: nothing to settle)
     if (room.players.size < MIN_MAIN_PLAYERS) { this.endMatch(room); return; }
     if (room.phase === 'turns') this.settleTurns(room);
     this.startIfAllAcked(room); // (the opening was waiting for the one who left)
@@ -1037,6 +1062,8 @@ export class RoomManager {
     room.openingStartsAt = null;
     room.openingRecipeAt = null;
     room.openingAcked.clear();
+    room.winStartsAt = null;
+    room.winEndsAt = null;
     room.briefingEndsAt = null;
     if (room.loneRound) { // the one-against-all sides were for that round only: shuffle everyone onto balanced random teams again for the next team game
       room.loneRound = false;
@@ -1165,6 +1192,8 @@ function toState(room: Room): ServerRoomState {
     main: null, // (the per-player view: filled in by `personalize`)
     mainState: room.main,
     openingEndsAt: room.openingEndsAt,
+    winStartsAt: room.winStartsAt,
+    winEndsAt: room.winEndsAt,
     openingStartsAt: room.openingStartsAt,
     openingRecipeAt: room.openingRecipeAt,
     openingAckedIds: [...room.openingAcked],

@@ -1,10 +1,11 @@
 import {
-  BoxGeometry, Color, CylinderGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PointLight, RingGeometry, Scene, Vector3, WebGLRenderer, DoubleSide,
+  BoxGeometry, Color, CylinderGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PointLight, RingGeometry, Scene, SphereGeometry, Vector3, WebGLRenderer, DoubleSide,
 } from 'three';
-import type { IngredientId, MainGameLogEntry } from '@fgn/shared';
+import { WIN_DISH_AT, WIN_SECONDS, WIN_SWIRL_AT, type IngredientId, type MainGameLogEntry, type RecipeId } from '@fgn/shared';
 import { KitchenRoom } from '../kitchen/KitchenRoom';
 import { RoundTable, TABLE_TOP, seat } from '../kitchen/RoundTable';
 import { IngredientFactory } from './IngredientMesh';
+import { buildDish, type Dish } from './DishMesh';
 
 /**
  * THE TABLE of the main game, in 3D: the kitchen and round table of the opening, one bowl per player holding the ingredients they have played, the deck and the discard pile in the middle, and a
@@ -17,10 +18,16 @@ export interface TablePlayer { id: string; color: string }
 export interface TableState { bowls: Record<string, readonly IngredientId[]>; deckCount: number; discard: readonly IngredientId[]; activeId: string | null; log: readonly MainGameLogEntry[] }
 /** Where something is on the screen, in CSS pixels from the top left of the scene's container. */
 export interface ScreenPoint { x: number; y: number }
+/** The open trade table as this phone may see it: `left` and `right` are the two traders (the cards are null for everyone else, who only see the VP). */
+export interface TableTrade { leftId: string; rightId: string; vp: [number, number]; cards: [readonly IngredientId[], readonly IngredientId[]] | null }
 
 const BOWL_Y = TABLE_TOP + 0.2; // where the inside of a bowl starts
+/** The win sequence: who won with which recipe, and `elapsed()` = seconds since it began on the SERVER's clock (so every phone shows the same moment). */
+export interface TableWin { winnerId: string; recipeId: RecipeId; elapsed: () => number }
+const backOut = (k: number) => { const c = 1.7; return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2); };
 const DROP_SECONDS = 0.55;
 const FLIGHT_SECONDS = 0.6;
+const TRADE_X = 1.45; // how far from the middle each side of the trade table is
 const ease = (k: number) => k * k * (3 - 2 * k);
 const now = () => performance.now() / 1000;
 
@@ -55,12 +62,29 @@ export class MainGameScene {
   private seenSeq = -1;
   private look = new Vector3(0, TABLE_TOP, 0);
   private lookBase = new Vector3(0, TABLE_TOP, 0);
+  private homePos = new Vector3();
+  private tradePos = new Vector3();
+  private tradeLook = new Vector3(0, TABLE_TOP, 0.6);
+  private winPos = new Vector3();
+  private winLook = new Vector3();
+  private tradeGroup = new Group();
+  private tradeOn = false;
+  private win: TableWin | null = null;
+  private dish: Dish | null = null;
+  private flash: Mesh;
+  private flashLight = new PointLight('#fff2c0', 0, 30, 1.4);
+  private sparkles: Mesh[] = [];
+  private chipGeometry = new CylinderGeometry(0.34, 0.34, 0.1, 14);
+  private chipMaterial = new MeshStandardMaterial({ color: '#f0b429', metalness: 0.4, roughness: 0.35 });
+  private offerGeometry = new BoxGeometry(0.95, 0.05, 1.2);
+  private offerMaterial = new MeshStandardMaterial({ color: '#f8f1de', roughness: 0.7 });
   private resizeObserver: ResizeObserver;
   private rafId = 0;
   private disposed = false;
   private size = { w: 1, h: 1 };
 
   constructor(private container: HTMLElement, private players: TablePlayer[], selfId: string | null) {
+    this.extras.push(this.chipGeometry, this.chipMaterial, this.offerGeometry, this.offerMaterial);
     this.renderer = new WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.domElement.style.cssText = 'display:block;width:100%;height:100%';
@@ -88,6 +112,16 @@ export class MainGameScene {
     this.scene.add(this.ring);
     this.extras.push(this.ring.geometry, ringMat);
 
+    // the win: a ring of light that bursts when the dish appears, and sparkles that rise from it
+    const flashMat = new MeshBasicMaterial({ color: '#fff2c0', transparent: true, opacity: 0, side: DoubleSide, depthWrite: false });
+    this.flash = new Mesh(new RingGeometry(0.6, 0.9, 40).rotateX(-Math.PI / 2), flashMat);
+    this.flash.visible = false;
+    this.scene.add(this.flash, this.flashLight);
+    this.extras.push(this.flash.geometry, flashMat);
+    const sparkGeometry = new SphereGeometry(0.07, 6, 5), sparkMaterial = new MeshBasicMaterial({ color: '#ffe27a', transparent: true, opacity: 0 });
+    this.extras.push(sparkGeometry, sparkMaterial);
+    for (let i = 0; i < 24; i++) { const m = new Mesh(sparkGeometry, sparkMaterial.clone()); m.visible = false; this.sparkles.push(m); this.scene.add(m); this.extras.push(m.material as MeshBasicMaterial); }
+
     // the deck (face down, red) and the discard pile (face up) in the middle of the table
     const redMat = new MeshStandardMaterial({ color: '#d4453f', roughness: 0.6 }), creamMat = new MeshStandardMaterial({ color: '#f8f1de', roughness: 0.7 });
     const cardGeometry = new BoxGeometry(1.0, 1, 1.4);
@@ -99,7 +133,7 @@ export class MainGameScene {
     this.pile.rotation.y = 0.12;
     this.deck.add(this.deckCards);
     this.pile.add(this.pileCards);
-    this.scene.add(this.deck, this.pile);
+    this.scene.add(this.deck, this.pile, this.tradeGroup);
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
     this.resize();
@@ -179,6 +213,104 @@ export class MainGameScene {
     } else this.ring.visible = false;
   }
 
+  /** The win sequence (or null to end it): the camera goes to the winner's bowl, the bowl swirls and turns into the finished dish. */
+  setWin(win: TableWin | null) {
+    if (this.dish) { this.scene.remove(this.dish.object); this.dish.dispose(); this.dish = null; }
+    this.win = win;
+    this.ring.visible = !win && !!this.state?.activeId;
+    this.flash.visible = false;
+    this.flashLight.intensity = 0;
+    for (const m of this.sparkles) m.visible = false;
+    if (!win) return;
+    this.dish = buildDish(win.recipeId);
+    const b = this.bowlPoint(win.winnerId);
+    this.dish.object.position.set(b.x, TABLE_TOP + 0.15, b.z);
+    this.dish.object.visible = false;
+    this.scene.add(this.dish.object);
+  }
+
+  /** The win sequence at second `t`: where the camera wants to be, and the swirl / dish / burst. */
+  private winFrame(win: TableWin, t: number) {
+    const id = win.winnerId, seatIndex = this.seatOf.get(id) ?? 0, s = seat(seatIndex, this.n);
+    const b = this.bowlPoint(id), bowlMesh = this.table.settings[seatIndex].bowl, items = this.bowls.get(id)?.items ?? [];
+    const swirl = MathUtils.clamp((t - WIN_SWIRL_AT) / (WIN_DISH_AT - WIN_SWIRL_AT), 0, 1);
+    const tau = Math.max(0, t - WIN_SWIRL_AT);
+    const dishOn = t >= WIN_DISH_AT;
+    // the swirl: the bowl shakes and spins faster and faster while the ingredients orbit above it, spiralling out and then in
+    if (t >= WIN_SWIRL_AT && !dishOn) {
+      const spin = 1.5 * tau + 1.1 * tau * tau;
+      bowlMesh.rotation.y = spin * 0.6;
+      bowlMesh.position.x = Math.sin(t * 38) * 0.03 * swirl; bowlMesh.position.z = Math.cos(t * 31) * 0.03 * swirl;
+      const radius = swirl < 0.75 ? 0.25 + 1.0 * ease(swirl / 0.75) : 1.25 - 1.1 * ease((swirl - 0.75) / 0.25);
+      items.forEach((it, i) => {
+        const a = (i / Math.max(1, items.length)) * Math.PI * 2 + spin;
+        it.mesh.position.set(b.x + Math.cos(a) * radius, b.y + 0.4 + 1.5 * Math.sin(Math.PI * Math.min(1, swirl * 1.15)) + 0.2 * Math.sin(a * 3 + t * 8), b.z + Math.sin(a) * radius);
+        it.mesh.rotation.y = a * 2; it.mesh.scale.setScalar(0.62 * (1 + 0.15 * swirl));
+      });
+    } else {
+      bowlMesh.position.x = bowlMesh.position.z = 0;
+    }
+    if (dishOn) {
+      bowlMesh.visible = false;
+      for (const it of items) it.mesh.visible = false;
+      const k = MathUtils.clamp((t - WIN_DISH_AT) / 0.7, 0, 1);
+      if (this.dish) { this.dish.object.visible = true; this.dish.object.scale.setScalar(Math.max(0.01, 1.5 * backOut(k))); this.dish.object.rotation.y = (t - WIN_DISH_AT) * 0.5; }
+      // a burst of light as it appears, then sparkles rising from it
+      const burst = MathUtils.clamp((t - WIN_DISH_AT) / 1.2, 0, 1);
+      this.flash.visible = burst < 1;
+      this.flash.position.set(b.x, TABLE_TOP + 0.2, b.z);
+      this.flash.scale.setScalar(1 + 5 * burst);
+      (this.flash.material as MeshBasicMaterial).opacity = 0.9 * (1 - burst);
+      this.flashLight.position.set(b.x, TABLE_TOP + 2, b.z);
+      this.flashLight.intensity = 60 * (1 - burst);
+      this.sparkles.forEach((m, i) => {
+        const age = ((t - WIN_DISH_AT) * 0.35 + i / this.sparkles.length) % 1;
+        const a = i * 2.4;
+        m.visible = true;
+        m.position.set(b.x + Math.cos(a) * (0.4 + age * 1.3), TABLE_TOP + 0.5 + age * 3, b.z + Math.sin(a) * (0.4 + age * 1.3));
+        (m.material as MeshBasicMaterial).opacity = Math.sin(Math.PI * age);
+      });
+    } else {
+      bowlMesh.visible = true;
+      if (this.dish) this.dish.object.visible = false;
+    }
+    // the camera: out and over to the winner's bowl; for the leaderboard it settles a little lower so the dish sits in the top of the screen
+    const out = Math.hypot(s.x, s.z) || 1, dx = s.x / out, dz = s.z / out;
+    const settle = MathUtils.clamp((t - WIN_SECONDS) / 1.2, 0, 1);
+    const pull = (this.size.w / this.size.h < 0.9 ? 1.25 : 1);
+    this.winPos.set(s.x + dx * 5.4 * pull, TABLE_TOP + 4.8 * pull, s.z + dz * 5.4 * pull);
+    this.winLook.set(s.x, TABLE_TOP + 0.5 - 1.7 * ease(settle), s.z);
+  }
+
+  /** The open trade table (or null when there is none): the camera moves in over the middle, the two offers are laid out on their sides, with chips for the VP. */
+  setTrade(trade: TableTrade | null) {
+    this.tradeOn = trade !== null;
+    this.deck.visible = this.pile.visible = !trade;
+    this.tradeGroup.clear();
+    if (!trade) return;
+    // `left` is laid out on the left of the table and `right` on the right (the screen gives the viewer the right side when they are one of the two)
+    const sides: [number, number][] = [[-TRADE_X, 0], [TRADE_X, 1]];
+    for (const [x, k] of sides) {
+      const cards = trade.cards?.[k] ?? [];
+      cards.forEach((ing, i) => {
+        const col = i % 2, row = Math.floor(i / 2);
+        const cx = x + (col === 0 ? -0.5 : 0.5), cz = -1.2 + row * 1.2;
+        const plate = new Mesh(this.offerGeometry, this.offerMaterial);
+        plate.position.set(cx, TABLE_TOP + 0.03, cz);
+        const piece = this.factory.make(ing);
+        piece.scale.setScalar(0.5);
+        piece.position.set(cx, TABLE_TOP + 0.06, cz);
+        piece.rotation.y = i * 1.3;
+        this.tradeGroup.add(plate, piece);
+      });
+      for (let i = 0; i < Math.min(trade.vp[k], 14); i++) {
+        const chip = new Mesh(this.chipGeometry, this.chipMaterial);
+        chip.position.set(x + (i >= 7 ? 0.4 : -0.4), TABLE_TOP + 0.05 + (i % 7) * 0.11, 1.2); // (two stacks of up to 7 chips in front of the offer)
+        this.tradeGroup.add(chip);
+      }
+    }
+  }
+
   /** Where item `i` of a player's bowl sits (a ring of four round the middle, then one on top). */
   private slot(id: string, i: number) {
     const c = this.bowlPoint(id);
@@ -203,8 +335,14 @@ export class MainGameScene {
     const portrait = aspect < 0.9;
     const dist = Math.max(7.6 / tanH, (portrait ? 7.4 : 6.6) / tanV);
     const elev = MathUtils.degToRad(portrait ? 60 : 50);
-    this.camera.position.set(0, TABLE_TOP + Math.sin(elev) * dist, Math.cos(elev) * dist);
+    this.homePos.set(0, TABLE_TOP + Math.sin(elev) * dist, Math.cos(elev) * dist);
     this.lookBase.set(0, TABLE_TOP, portrait ? dist * 0.1 : dist * 0.08);
+    // the trade view: in close over the middle of the table, where the two offers are
+    const close = Math.max(6.4 / tanH, 4.2 / tanV);
+    const tElev = MathUtils.degToRad(portrait ? 62 : 54);
+    this.tradePos.set(0, TABLE_TOP + Math.sin(tElev) * close, Math.cos(tElev) * close + 0.6);
+    this.tradeLook.set(0, TABLE_TOP, portrait ? close * 0.17 : close * 0.08); // (looking in front of the middle lifts it into the part of the screen the trade panel leaves free)
+    if (this.camera.position.lengthSq() === 0) this.camera.position.copy(this.homePos);
   }
 
   private frame = () => {
@@ -215,7 +353,11 @@ export class MainGameScene {
     const active = this.state?.activeId;
     const target = this.lookBase.clone();
     if (active && this.seatOf.has(active)) { const s = seat(this.seatOf.get(active)!, this.n); target.x += s.x * 0.12; target.z += s.z * 0.06; }
-    this.look.lerp(target, 0.04);
+    if (this.win) this.winFrame(this.win, this.win.elapsed());
+    if (this.tradeOn) { target.copy(this.tradeLook); }
+    if (this.win) target.copy(this.winLook);
+    this.camera.position.lerp(this.win ? this.winPos : this.tradeOn ? this.tradePos : this.homePos, this.win ? 0.05 : 0.07);
+    this.look.lerp(target, this.win ? 0.06 : this.tradeOn ? 0.09 : 0.04);
     this.camera.lookAt(this.look);
     // the ring follows the active player and pulses
     this.ringPos.lerp(this.ringTo, 0.18);
@@ -226,7 +368,7 @@ export class MainGameScene {
       const k = Math.min(1, (t - it.at) / DROP_SECONDS);
       it.mesh.position.set(it.x, it.y + (1 - ease(k)) * it.from, it.z);
     };
-    for (const b of this.bowls.values()) b.items.forEach(drop);
+    for (const [id, b] of this.bowls) if (!(this.win && id === this.win.winnerId && this.win.elapsed() >= WIN_SWIRL_AT)) b.items.forEach(drop);
     if (this.pileTop.item) drop(this.pileTop.item);
     // cards flying from the deck
     this.flights = this.flights.filter((f) => {
@@ -262,6 +404,7 @@ export class MainGameScene {
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
     this.resizeObserver.disconnect();
+    this.dish?.dispose();
     this.table.dispose();
     this.kitchen.dispose();
     this.factory.dispose();

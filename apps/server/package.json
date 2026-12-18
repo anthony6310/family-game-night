@@ -8,6 +8,8 @@
     "typecheck": "tsc -p .",
     "test:rooms": "tsx scripts/test-rooms.ts",
     "test:profile": "tsx scripts/test-profile.ts",
+    "test:main-shop": "tsx scripts/test-main-shop-trade.ts",
+    "test:main-shop": "tsx scripts/test-main-shop-trade.ts",
     "test:main": "tsx scripts/test-main-game.ts",
     "test:main-room": "tsx scripts/test-main-room.ts",
     "test:main-minigame": "tsx scripts/test-main-minigame.ts",

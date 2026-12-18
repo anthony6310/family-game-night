@@ -243,6 +243,29 @@ function botTurn(m: Match) {
   check('a new game is refused outside the leaderboard', errorOf(start(2).rooms.newMatch('P1')) === 'WRONG_PHASE');
 }
 
+// ---------- the win sequence ----------
+{
+  const m = start(3, { winMs: 400 });
+  let guard = 0;
+  while (m.st().phase === 'turns' && guard++ < 400) botTurn(m);
+  const s = m.st();
+  check('a win starts the win sequence first, timed on the server clock', s.phase === 'win' && s.winStartsAt !== null && s.winEndsAt !== null && s.winEndsAt - s.winStartsAt === 400 && s.mainState!.winnerId !== null);
+  const view = personalize(s, m.ids[1]);
+  check('everyone already sees the winner and every recipe during it (the dish is about to be shown)', view.main!.winnerId === s.mainState!.winnerId && view.main!.recipes !== null && view.winEndsAt === s.winEndsAt);
+  check('no actions, no joining, no new game and no close while it plays', errorOf(m.rooms.mainAction(m.ids[0], draw)) === 'WRONG_PHASE' && !m.rooms.join(m.code, player('late')).ok && errorOf(m.rooms.newMatch(m.ids[0])) === 'WRONG_PHASE' && !m.rooms.close(m.ids[0]).ok);
+  check('a stale timer does nothing; the right one moves on to the leaderboard', m.rooms.finishWin(m.code, s.winEndsAt! + 1) === null && m.st().phase === 'win' && m.rooms.finishWin(m.code, s.winEndsAt!) !== null && m.st().phase === 'leaderboard' && m.st().winEndsAt === null);
+  check('...and a second call (a late timer) changes nothing', m.rooms.finishWin(m.code, s.winEndsAt!) === null && m.st().phase === 'leaderboard');
+  const loser = m.ids.find((x) => x !== s.mainState!.winnerId && x !== m.ids[0])!;
+  const w = start(3, { winMs: 400 });
+  while (w.st().phase === 'turns') botTurn(w);
+  const other = w.ids.find((x) => x !== w.ids[0])!;
+  check('someone leaving during the win sequence neither ends it nor changes the result', w.rooms.leave(other) !== undefined && w.st().phase === 'win' && w.st().mainState!.winnerId !== null);
+  const e = start(3, { winMs: 400 });
+  while (e.st().phase === 'turns') botTurn(e);
+  check('the host can still end the match during it', e.rooms.returnToLobby(e.ids[0]).ok && e.st().phase === 'lobby' && e.st().winStartsAt === null && e.st().winEndsAt === null);
+  void loser;
+}
+
 // ---------- the arcade flow still has the old rules ----------
 {
   const rooms = new RoomManager({ arcade: true, countdownMs: 0 });

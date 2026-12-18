@@ -570,3 +570,47 @@ button.chip { cursor: pointer; }
   .table-hand { left: auto; width: min(52%, 26rem); top: 3rem; bottom: 0; justify-content: flex-end; background: linear-gradient(to left, rgba(24, 14, 30, 0.9) 70%, transparent); }
   .table-feed { left: 0.7rem; right: auto; bottom: 0.6rem; text-align: left; }
 }
+
+/* The shop and the trade table (components/mainGame/ShopSheet, TradePanel). */
+.shop-items { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 0.6rem; }
+.shop-items li { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; padding: 0.6rem 0.8rem; background: #26264a; border-radius: 0.8rem; }
+.shop-items li p { margin: 0.2rem 0 0; font-size: 0.8rem; }
+.shop-items button { width: auto; flex: none; margin: 0; padding: 0.5rem 0.9rem; }
+.shop-vp { margin: 0; font-size: 1.1rem; }
+.hand-cards.pick { flex-wrap: wrap; padding-top: 0; }
+.hand-free { color: #7dffb0; font-weight: 800; }
+.trade-banner { margin: 0; padding: 0.25rem 0.8rem; border-radius: 0.8rem; background: rgba(240, 180, 41, 0.25); border: 1px solid #f0b429; font-size: 0.85rem; font-weight: 700; text-align: center; }
+.trade-panel { width: 100%; max-width: 30rem; display: flex; flex-direction: column; align-items: center; gap: 0.35rem; }
+.trade-head { margin: 0; display: flex; gap: 0.6rem; align-items: center; }
+.trade-sides { display: flex; gap: 0.5rem; width: 100%; }
+.trade-side { flex: 1; min-width: 0; background: rgba(255, 255, 255, 0.1); border: 2px solid transparent; border-radius: 0.8rem; padding: 0.3rem 0.4rem; text-align: center; }
+.trade-side.accepted { border-color: #3fae6a; background: rgba(63, 174, 106, 0.2); }
+.trade-side h3 { margin: 0; font-size: 0.8rem; }
+.trade-ok { color: #7dffb0; }
+.trade-cards { list-style: none; margin: 0.2rem 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.2rem; min-height: 2.6rem; }
+.trade-cards li { display: flex; flex-direction: column; align-items: center; font-size: 0.55rem; font-weight: 700; width: 2.6rem; }
+.trade-vp { margin: 0; font-weight: 900; color: #f0b429; }
+.trade-vpbar { display: flex; align-items: center; gap: 0.6rem; font-size: 0.85rem; }
+.trade-vpbar button { width: 2.2rem; height: 2.2rem; margin: 0; padding: 0; border-radius: 50%; font-size: 1.2rem; }
+.table-feed.hidden { display: none; }
+
+/* The win sequence and the leaderboard (components/mainGame/Leaderboard, MainGameScreen). */
+.win-banner { position: absolute; top: calc(1rem + env(safe-area-inset-top)); left: 0; right: 0; text-align: center; pointer-events: none; text-shadow: 0 3px 14px rgba(0, 0, 0, 0.8); animation: sheet-fade 0.4s ease-out both; }
+.win-banner h1 { margin: 0; font-size: clamp(2rem, 10vw, 3.6rem); color: #ffe27a; -webkit-text-stroke: 0.04em #7a1f1a; paint-order: stroke fill; }
+.win-small { margin: 0; font-size: 1.3rem; font-weight: 800; }
+.win-menu { position: absolute; top: calc(0.5rem + env(safe-area-inset-top)); right: 0.6rem; }
+.leaderboard { position: absolute; left: 0; right: 0; bottom: 0; max-height: 62%; overflow-y: auto; padding: 0.8rem 0.8rem calc(0.8rem + env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(24, 14, 30, 0.92) 12%); display: flex; flex-direction: column; align-items: center; gap: 0.5rem; animation: sheet-up 0.4s ease-out both; }
+.leaderboard h2 { margin: 0.4rem 0 0; }
+.leaderboard ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; width: min(100%, 34rem); }
+.leaderboard li { border: 3px solid; border-radius: 1rem; padding: 0.4rem 0.5rem; background: rgba(255, 255, 255, 0.08); }
+.leaderboard li.winner { background: rgba(255, 226, 122, 0.2); }
+.lb-head { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.3rem; }
+.lb-rank { display: inline-grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: #ffe27a; color: #5a1a14; font-weight: 900; }
+.lb-score { margin-left: auto; font-weight: 900; color: #ffe27a; }
+.leaderboard .recipe-card { box-shadow: none; padding: 0; border: 0; background: none; color: #fff; }
+.leaderboard .recipe-name { font-size: 0.95rem; margin: 0 0 0.1rem; color: #ffe27a; text-align: left; }
+.leaderboard .recipe-ingredients { justify-content: flex-start; }
+.leaderboard .recipe-ingredients li { background: none; border: 0; padding: 0; width: 3.4rem; font-size: 0.62rem; }
+.leaderboard .recipe-ingredients li.missing { color: #8b8b9a; }
+.lb-actions { display: flex; gap: 0.6rem; position: sticky; bottom: 0; padding: 0.5rem 0 0; }
+@media (orientation: landscape) and (max-height: 520px) { .leaderboard { left: auto; width: min(52%, 28rem); top: 3rem; max-height: none; background: linear-gradient(to left, rgba(24, 14, 30, 0.94) 75%, transparent); } }

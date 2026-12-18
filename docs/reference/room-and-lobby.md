@@ -22,7 +22,7 @@ How a room works from joining to leaving: the server's state machine, its timers
 
 ## Phases
 
-`RoomPhase`: `lobby`, `countdown`, `roulette`, `teams`, `starting`, `playing`, `finish`, `results`, `session-over` (the mini-game phases), and `opening`, `turns`, `briefing`, `leaderboard` (the main game; a mini-game of the main game also uses `roulette`, `countdown`, `starting`, `playing`, `finish` and `results`, and is told apart by `main.roundComplete`).
+`RoomPhase`: `lobby`, `countdown`, `roulette`, `teams`, `starting`, `playing`, `finish`, `results`, `session-over` (the mini-game phases), and `opening`, `turns`, `briefing`, `win`, `leaderboard` (the main game; `win` is the few-second win sequence, `session-over` is used only by the arcade flow; a mini-game of the main game also uses `roulette`, `countdown`, `starting`, `playing`, `finish` and `results`, and is told apart by `main.roundComplete`).
 
 **Two modes** (`RoomState.mode`, chosen when the server starts: `RoomManager` option `arcade`, env `ARCADE=1` on the dev server). `main` (the default): the room runs the main game. `arcade`: the old flow, where the host picks a mini-game, everyone readies up and it runs; kept for the tests (every old test passes `arcade: true`) and for developing mini-games.
 

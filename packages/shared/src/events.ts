@@ -50,10 +50,11 @@ export const RANDOM_GAME = 'random';
  * 'briefing'  (main game, between a round of turns and its mini-game) the mini-game was picked: its description, the teams if it is a team game, and everyone readies up (or the timer readies them)
  * 'opening'   (main game) the match is being set up: a short sequence before the first turn (a placeholder until MVP 6)
  * 'turns'     (main game) the players take their turns, one at a time (`RoomState.main`)
- * 'leaderboard' (main game) someone completed their recipe: the match is over (a placeholder until MVP 9); the host starts a new game or closes the room
+ * 'win' (main game) someone just completed their recipe: the win sequence (the winner's bowl swirls into the finished dish), on the server's clock
+ * 'leaderboard' (main game) the match is over: everyone's recipe is revealed, sorted by how far they got; the host starts a new game or closes the room
  * 'session-over' the host ended the session (or the room emptied): the player with the most wins is crowned
  */
-export type RoomPhase = 'lobby' | 'countdown' | 'roulette' | 'teams' | 'starting' | 'playing' | 'finish' | 'results' | 'opening' | 'turns' | 'briefing' | 'leaderboard' | 'session-over';
+export type RoomPhase = 'lobby' | 'countdown' | 'roulette' | 'teams' | 'starting' | 'playing' | 'finish' | 'results' | 'opening' | 'turns' | 'briefing' | 'win' | 'leaderboard' | 'session-over';
 
 /** 'main': the main game (the real flow). 'arcade': the old flow (the host picks a mini-game, everyone readies up, it runs, back to the lobby), kept for the tests and for developing mini-games (server option `arcade`, env ARCADE=1). */
 export type RoomMode = 'main' | 'arcade';
@@ -496,6 +497,9 @@ export interface RoomState {
   main: MainGameView | null;
   /** Server clock when the opening sequence ends (the safety limit of the recipe step) and the first turn starts, or null. */
   openingEndsAt: number | null;
+  /** The win sequence (main game): when it started and when the leaderboard takes over (server clock), or null. */
+  winStartsAt: number | null;
+  winEndsAt: number | null;
   /** The opening sequence (main game): when its first step starts, when the private recipe step starts (after the fly-through and the turn order), and who has pressed "Got it". Null outside the opening. */
   openingStartsAt: number | null;
   openingRecipeAt: number | null;

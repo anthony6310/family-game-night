@@ -22,6 +22,13 @@ export const OPENING_LEAD_SECONDS = 1.5;
 export const OPENING_FLY_SECONDS = 6;
 export const OPENING_ORDER_SECONDS = 5;
 export const OPENING_RECIPE_MAX_SECONDS = 20;
+/**
+ * THE WIN SEQUENCE after someone plays their last ingredient, on the server's clock from `winStartsAt`: the camera goes to the winner's bowl, the bowl swirls (from WIN_SWIRL_AT), the finished dish
+ * appears (WIN_DISH_AT) with the winner's name, and at WIN_SECONDS the leaderboard replaces it.
+ */
+export const WIN_SWIRL_AT = 2.6;
+export const WIN_DISH_AT = 7;
+export const WIN_SECONDS = 11;
 export const MAIN_GAME_TITLE = 'Family Cook-Off';
 export const RECIPE_MESSAGE = 'Collect all the cards to complete your recipe to win!';
 export const MAIN_GAME_LOG_SIZE = 30; // how many public events the view carries
@@ -42,18 +49,26 @@ export type MainGameAction =
   | { type: 'draw' }
   | { type: 'play'; cardId: number } // into your bowl (public); only an ingredient your recipe still needs
   | { type: 'discard'; cardId: number } // onto the face-up discard pile
-  | { type: 'endTurn' };
+  | { type: 'endTurn' }
+  | { type: 'shop'; item: ShopItem; targetId?: string; cardId?: number } // spend VP (free to open, your own turn); a swap names the player and the card you give
+  | { type: 'tradeOpen'; partnerId: string } // your turn, 1 action point (spent when the trade completes): opens the trade table with one other player
+  | { type: 'tradeOffer'; cardIds: number[]; vp: number } // either player: set what YOU put on the table (clears both accepts)
+  | { type: 'tradeAccept' } // either player: accept what is on the table (both accepted = it happens)
+  | { type: 'tradeCancel' }; // either player: decline / cancel (nothing moves, no action point is spent)
 
 /** Why the engine refused something (the room turns it into an error message). */
 export type MainGameError =
-  | 'MATCH_OVER' | 'ROUND_COMPLETE' | 'NOT_A_PLAYER' | 'NOT_YOUR_TURN' | 'NO_ACTION_POINTS' | 'HAND_FULL' | 'NOTHING_TO_DRAW' | 'NO_SUCH_CARD' | 'NOT_NEEDED' | 'BAD_ACTION' | 'NOT_EXPIRED';
+  | 'MATCH_OVER' | 'ROUND_COMPLETE' | 'NOT_A_PLAYER' | 'NOT_YOUR_TURN' | 'NO_ACTION_POINTS' | 'HAND_FULL' | 'NOTHING_TO_DRAW' | 'NO_SUCH_CARD' | 'NOT_NEEDED' | 'BAD_ACTION' | 'NOT_EXPIRED'
+  | 'NOT_ENOUGH_VP' | 'BAD_TARGET' | 'TRADE_OPEN' | 'NO_TRADE' | 'NOT_IN_TRADE' | 'EMPTY_TRADE' | 'PARTNER_HAND_FULL';
 
 /** Something everyone may see happened. Draws do not show the card; plays and discards do (the bowl and the discard pile are face up). */
 export interface MainGameLogEntry {
   seq: number;
   playerId: string;
-  kind: 'draw' | 'play' | 'discard' | 'pass' | 'timeout' | 'left' | 'win';
+  kind: 'draw' | 'play' | 'discard' | 'pass' | 'timeout' | 'left' | 'win' | 'shop' | 'trade' | 'tradeCancel';
   ingredient?: IngredientId;
+  item?: ShopItem; // shop: what was bought
+  otherId?: string; // swap / trade: the other player
 }
 
 /** What one player is allowed to see of a public player. */
@@ -61,6 +76,19 @@ export interface MainGamePlayerView {
   handCount: number;
   bowl: IngredientId[]; // everything they have played, in order. Only ingredients of their recipe can be played, so the bowl is their progress (what is still missing stays hidden)
   vp: number;
+}
+
+/**
+ * The open trade table. Both players see everything on it; everyone else sees only that the two are trading and the VP on each side (`cards` is null for them).
+ * Cards stay in their owner's hand until the trade completes (the table just lists them).
+ */
+export interface TradeView {
+  initiatorId: string;
+  partnerId: string;
+  endsAt: number; // server clock: the table cancels itself then (TRADE_SECONDS after it opened)
+  vp: Record<string, number>; // what each of the two puts up
+  cards: Record<string, Card[]> | null; // what each puts up (only the two players)
+  accepted: string[]; // who has accepted what is on the table now
 }
 
 /**
@@ -72,6 +100,8 @@ export interface MainGameView {
   order: string[]; // the turn order, fixed for the match (players who left are removed)
   activeId: string | null; // whose turn it is; null while the round is complete (the mini-game runs) or the match is over
   ap: number; // action points the active player has left
+  freePlays: number; // extra card plays bought this turn (a play that costs no action point)
+  trade: TradeView | null; // the open trade table (while it is open `turnEndsAt` is the table's deadline)
   turnEndsAt: number; // server clock: the active player's turn runs out then
   roundComplete: boolean; // everyone has had a turn this round: the mini-game is next
   winnerId: string | null;

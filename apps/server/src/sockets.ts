@@ -47,6 +47,7 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
   const startingDeadlineTimers = new Map<string, ScheduledTimer>(); // the safety net of the loading step (STARTING_MAX_MS)
   const rouletteTimers = new Map<string, ScheduledTimer>();
   const teamStartTimers = new Map<string, ScheduledTimer>();
+  const winTimers = new Map<string, ScheduledTimer>(); // the main game's win sequence
   const openingTimers = new Map<string, ScheduledTimer>(); // the main game's opening sequence
   const briefingTimers = new Map<string, ScheduledTimer>(); // the pre-game step before a mini-game
   const turnTimers = new Map<string, ScheduledTimer>(); // the active player's turn (60 s)
@@ -99,6 +100,10 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
       const started = rooms.finishOpening(state.code, endsAt);
       if (started) publish(started); // the opening is over: the first turn starts
     });
+    syncTimer(winTimers, state.code, state.phase === 'win' ? state.winEndsAt : null, (endsAt) => {
+      const next = rooms.finishWin(state.code, endsAt);
+      if (next) publish(next); // the win sequence is over: the leaderboard
+    });
     syncTimer(briefingTimers, state.code, state.phase === 'briefing' ? state.briefingEndsAt : null, (endsAt) => {
       const next = rooms.finishBriefing(state.code, endsAt);
       if (next) publish(next); // somebody never readied up: everyone is readied and the countdown starts
@@ -130,7 +135,7 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
   }
 
   function clearTimers(code: string) {
-    for (const timers of [countdownTimers, rouletteTimers, teamStartTimers, openingTimers, briefingTimers, turnTimers, startingTimers, startingDeadlineTimers, roundTimers, finishTimers, resultsTimers]) syncTimer(timers, code, null, () => {});
+    for (const timers of [countdownTimers, rouletteTimers, teamStartTimers, openingTimers, winTimers, briefingTimers, turnTimers, startingTimers, startingDeadlineTimers, roundTimers, finishTimers, resultsTimers]) syncTimer(timers, code, null, () => {});
   }
 
   function publishOutcome({ room, round, rounds, session }: Outcome) {

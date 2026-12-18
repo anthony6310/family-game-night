@@ -2,7 +2,6 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { STARTING_MAX_MS, TEAM_COLORS, getGame, type GameId } from '@fgn/shared';
 import { RouletteScreen } from '../components/GameCarousel';
-import { LeaderboardPlaceholder } from '../components/mainGame/LeaderboardPlaceholder';
 import { MiniGameBriefing } from '../components/MiniGameBriefing';
 import { ResultsScreen } from '../components/ResultsScreen';
 import { SessionOverScreen } from '../components/SessionOverScreen';
@@ -202,12 +201,9 @@ export function LobbyPage() {
   if (room.main && room.phase === 'opening') {
     return <Suspense fallback={<p className="center">Getting the kitchen ready…</p>}><OpeningScreen room={room} main={room.main} selfId={selfId} serverNow={serverNow} onAck={ackRecipe} onLeave={leave} /></Suspense>;
   }
-  // The main game: the 3D table for the turns, and (until the real win sequence of MVP 9) a plain leaderboard.
-  if (room.main && room.phase === 'turns') {
+  // The main game: the 3D table for the turns, then the win sequence and the leaderboard on the same table.
+  if (room.main && (room.phase === 'turns' || room.phase === 'win' || room.phase === 'leaderboard')) {
     return <Suspense fallback={<p className="center">Setting the table…</p>}><MainGameScreen room={room} main={room.main} selfId={selfId} serverNow={serverNow} error={error} run={run} onLeave={leave} /></Suspense>;
-  }
-  if (room.main && room.phase === 'leaderboard') {
-    return <LeaderboardPlaceholder room={room} main={room.main} selfId={selfId} error={error} run={run} onLeave={leave} />;
   }
   // The main game's mini-game, before it starts: the pre-game step and its countdown (a countdown with a match running is always a mini-game's; the lobby's has no match yet).
   if (room.main?.roundComplete && (room.phase === 'briefing' || room.phase === 'countdown')) {

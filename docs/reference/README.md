@@ -28,4 +28,4 @@ These are **living guides, not law**. Align with them when practical. When a fea
 
 ## Planned changes affecting these guides
 
-The main game migration (plan in `docs/mvps/main-game/`, temporary) has removed Supabase accounts (MVP 1) and spectators, betting and the underdog (MVP 2), and will add a layer above the mini-game pipeline. Each MVP lists which guides it updates.
+The main game migration is finished: it removed Supabase accounts, spectators, betting and the underdog and added the main game above the mini-game pipeline (`main-game.md`). Two leftovers remain on purpose: the old host-picks-a-mini-game flow survives as `arcade` mode (the test path), and the mini-game screens still contain unused spectator branches (`isPlayer`, `spectate/`), harmless because every room member is always a player.

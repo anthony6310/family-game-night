@@ -11,7 +11,7 @@ import { LobbyHub } from '../components/lobby/LobbyHub';
 import { TeamStep } from '../components/lobby/TeamStep';
 import { useRoom } from '../room/RoomContext';
 import { useScreenFlash } from '../components/screenFlash';
-import { useGameTheme } from '../audio/gameThemes';
+import { useGameTheme, useMainGameTheme } from '../audio/gameThemes';
 
 // three.js is big, so the 3D game screens are their own downloads, fetched only when needed.
 const loadSnowballScreen = () => import('../components/SnowballScreen');
@@ -94,6 +94,9 @@ export function LobbyPage() {
 
   // THE GAME'S THEME: the lobby's music rests and the selected game's theme takes over as soon as the round starts loading, until its finish sequence begins (audio/gameThemes.ts).
   useGameTheme(room?.game?.gameId ?? null, (room?.phase === 'starting' || room?.phase === 'playing') && !!room.game);
+
+  // THE MAIN GAME'S THEME: from the opening to the leaderboard, except while a mini-game's own theme plays (above) and the pre-game steps of a mini-game.
+  useMainGameTheme(!!room?.main && (room.phase === 'opening' || room.phase === 'turns' || room.phase === 'win' || room.phase === 'leaderboard'));
 
   // THE LOADING STEP (GAME_RULES.md #8). The round's game is made when the 'starting' step begins, and this phone mounts it straight away, under the loading page: the real scene, built once.
   // When it is on screen and drawing smoothly (`waitUntilSettled`; at once if this page is hidden) the phone tells the server, which waits for every phone (and the minimum time) and then announces

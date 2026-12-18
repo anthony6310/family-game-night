@@ -5,7 +5,7 @@
 Rules that apply to **every** game in Family Fun Game, now and in the future. When you add a game, check this list.
 This file is kept up to date as we go; the blueprint (`BLUEPRINT.md`) is the original milestone plan and is left as it is.
 
-**Retired (main game migration, MVP 2):** spectators, betting and the underdog no longer exist. Rule 3 (spectators), rule 5 (the underdog) and every part of rules 13, 17, 19, 21 and 22 that mentions spectators, bets or the underdog are history: a room holds only players, a round cannot be joined once it is running, and a new game does not need spectator support. Accounts were retired in MVP 1 (rule 15). The text below is kept as written until the migration is finished.
+**Retired (main game migration, MVP 2):** spectators, betting and the underdog no longer exist. Rule 3 (spectators), rule 5 (the underdog) and every part of rules 13, 17, 19, 21 and 22 that mentions spectators, bets or the underdog are history: a room holds only players, a round cannot be joined once it is running, and a new game does not need spectator support. Accounts were retired in MVP 1 (rule 15). The migration is finished (see `docs/reference/main-game.md`); the text below is kept as written, so read the retired rules as history. A mini-game now runs as the event after every round of the main game (rules about the host picking a game apply only to the `arcade` test flow).
 
 To add a rule: give it the next number, say what it is, say why, and name the code that carries it out.
 

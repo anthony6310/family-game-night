@@ -1,6 +1,6 @@
 import type { SoundFn } from './snowSounds';
 import type { BedFn } from './spatialAudio';
-import { clockTick, clockTock, drawChime, siren, victoryFanfare, whistle } from './gameSounds';
+import { clockTick, clockTock, drawChime, victoryFanfare, whistle } from './gameSounds';
 import { bagFull, iceCarve, icyWind, iglooFanfare } from './penguinSounds';
 import { captureChime } from './iceSounds';
 import { birdFlaps, birdHit, crevasseWind, goatFall, goatJump, goatLand, pointDing, sweepHum } from './goatSounds';
@@ -13,6 +13,7 @@ import { bubblingPoison, crunchySquelch, glassCrash, heartbeat, kitchenHum, nibb
 import { cannonBoom, hitReceived, readyClang, reloadChain, seaAmbience, seaSplash, shipHit, thunder, whaleAppears, whaleBlocked, whaleRumble, whaleSplash, whaleSpout, wickBurn, wickLight } from './pirateSounds';
 import { comicSplat, heave, massiveHeave, ropeStretch } from './tugSounds';
 import { labBuzz, relayClick } from './tapSounds';
+import { cardDiscard, cardDraw, cardPlay, shopBuy, shopSwap, tradeAccept, tradeCancel, tradeDone, tradeOpen, turnTick, winDish, winSwirl, yourTurn } from './mainGameSounds';
 import { adoptedArpeggio, deskBell, footstep, glowHum, joyWhoop, padChime, plop, scoopUp, scurry, uhOh } from './zooSounds';
 
 /**
@@ -35,7 +36,8 @@ export const MIX_LEVELS: Record<string, Record<string, number>> = {
   'snowflake-match': { crystalDing: 1.25, descendingBlips: 1.65, gloveSqueak: 1.2, theme: 0.75 },
   'roach-hunt': { sandalWhoosh: 1.9, sandalWhipSmack: 2, crunchySquelch: 2, tinyTwitches: 1.35, glassCrash: 1.75, nibbleCrunch: 1.2, bubblingPoison: 1.45, heartbeat: 1.7, kitchenHum: 0.85, theme: 0.7 },
   'frog-climb': { boingHop: 0.9, leafDash: 1, rubberStretch: 2, sproingDrop: 1.45, rubberySlip: 1.85, triumphJingle: 1.5, theme: 0.55 },
-  shared: { clockTick: 1.5, clockTock: 1, whistle: 0.05, victoryFanfare: 0.2, drawChime: 0.75, siren: 0.2 },
+  'main-game': { cardDraw: 1, cardPlay: 1, cardDiscard: 1, yourTurn: 1, shopBuy: 1, shopSwap: 1, tradeOpen: 1, tradeDone: 1, tradeCancel: 1, tradeAccept: 1, turnTick: 1, winSwirl: 1, winDish: 1, theme: 0.6 },
+  shared: { clockTick: 1.5, clockTock: 1, whistle: 0.05, victoryFanfare: 0.2, drawChime: 0.75 },
 };
 
 type Sound = SoundFn | BedFn;
@@ -61,7 +63,10 @@ const ENTRIES: [string, string, Sound][] = [
   ['roach-hunt', 'kitchenHum', kitchenHum],
   ['frog-climb', 'boingHop', boingHop], ['frog-climb', 'leafDash', leafDash], ['frog-climb', 'rubberStretch', rubberStretch], ['frog-climb', 'sproingDrop', sproingDrop],
   ['frog-climb', 'rubberySlip', rubberySlip], ['frog-climb', 'triumphJingle', triumphJingle],
-  ['shared', 'clockTick', clockTick], ['shared', 'clockTock', clockTock], ['shared', 'whistle', whistle], ['shared', 'victoryFanfare', victoryFanfare], ['shared', 'drawChime', drawChime], ['shared', 'siren', siren],
+  ['main-game', 'cardDraw', cardDraw], ['main-game', 'cardPlay', cardPlay], ['main-game', 'cardDiscard', cardDiscard], ['main-game', 'yourTurn', yourTurn], ['main-game', 'shopBuy', shopBuy], ['main-game', 'shopSwap', shopSwap],
+  ['main-game', 'tradeOpen', tradeOpen], ['main-game', 'tradeDone', tradeDone], ['main-game', 'tradeCancel', tradeCancel], ['main-game', 'tradeAccept', tradeAccept], ['main-game', 'turnTick', turnTick],
+  ['main-game', 'winSwirl', winSwirl], ['main-game', 'winDish', winDish],
+  ['shared', 'clockTick', clockTick], ['shared', 'clockTock', clockTock], ['shared', 'whistle', whistle], ['shared', 'victoryFanfare', victoryFanfare], ['shared', 'drawChime', drawChime],
 ];
 
 const byFunction = new Map<Sound, [string, string]>(ENTRIES.map(([game, name, fn]) => [fn, [game, name]]));

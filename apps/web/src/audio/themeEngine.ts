@@ -134,3 +134,6 @@ export const ROACH_RUMBLE_THEME: ThemeSpec = { tonic: 48, minor: true, bpm: 104,
 /** Frog Climb: hopping up a pole: a bouncy marimba tune over a pulsing bass and a happy beat. */
 export const FROG_CLIMB_THEME: ThemeSpec = { tonic: 55, minor: false, bpm: 132, chords: [0, 0, 3, 4, 0, 3, 4, 0], tune: ['hop', 'bounce', 'hop', 'stab', 'bounce', 'hop', 'rise', 'call'], lead: 'marimba', comp: 'none', bass: 'pulse', drums: 'bounce' };
 
+
+/** The main game's table: a cozy kitchen, unhurried and warm: a marimba tune over a gentle strum, a walking bass, a light shuffle and shakers (a first guess: the theme designer page can tune it). */
+export const MAIN_GAME_THEME: ThemeSpec = { tonic: 53, minor: false, bpm: 104, chords: [0, 5, 3, 4, 0, 5, 3, 0], tune: ['lilt', 'rise', 'call', 'fall', 'lilt', 'hop', 'call', 'hold'], lead: 'marimba', comp: 'strum', bass: 'walk', drums: 'light', shaker: true };

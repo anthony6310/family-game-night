@@ -6,7 +6,7 @@ import { ascentTheme } from './goatSounds';
 import { stormTheme } from './pirateSounds';
 import { strollTheme } from './zooSounds';
 import {
-  FISHING_THEME, FROG_CLIMB_THEME, PENGUIN_LASSO_THEME, ROACH_RUMBLE_THEME, SANTA_SACK_THEME, SNOWBALL_THEME, SNOWFLAKE_MATCH_THEME, TAP_RACE_THEME, TUG_OF_WAR_THEME, makeTheme,
+  FISHING_THEME, FROG_CLIMB_THEME, MAIN_GAME_THEME, PENGUIN_LASSO_THEME, ROACH_RUMBLE_THEME, SANTA_SACK_THEME, SNOWBALL_THEME, SNOWFLAKE_MATCH_THEME, TAP_RACE_THEME, TUG_OF_WAR_THEME, makeTheme,
 } from './themeEngine';
 
 /**
@@ -43,4 +43,15 @@ export function useGameTheme(gameId: GameId | null, on: boolean) {
     if (!on || !gameId) return;
     return audio.startBed(GAME_THEMES[gameId], 0.4 * themeLevel(gameId)); // (the mixer table's level for this game's theme)
   }, [gameId, on]);
+}
+
+/** The main game's own theme (the round table). Not a mini-game, so it is not in GAME_THEMES; mix level: `MIX_LEVELS['main-game'].theme`. */
+export const mainGameTheme: BedFn = makeTheme(MAIN_GAME_THEME);
+
+/** Plays the main game's theme while `on` (the lobby's music rests). The room screen turns it on for the opening, the turns, the win sequence and the leaderboard, and off while a mini-game's own theme plays. */
+export function useMainGameTheme(on: boolean) {
+  useEffect(() => {
+    if (!on) return;
+    return audio.startBed(mainGameTheme, 0.4 * themeLevel('main-game'));
+  }, [on]);
 }

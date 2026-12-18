@@ -69,7 +69,7 @@ const wins = (r: ReturnType<typeof setup>) => (r.rooms as unknown as { rooms: Ma
   r.rooms.setReady('A', true);
 }
 
-// ---- a round: totals, wins for every member, bets on a team, no underdog ----
+// ---- a round: totals, wins for every member, bets on a team ----
 {
   const r = setup(['A', 'B', 'C', 'D']);
   r.rooms.setSettings('A', { gameId: 'tug-of-war' });

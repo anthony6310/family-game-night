@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { HAND_LIMIT, WIN_DISH_AT, getRecipe, ingredientName, type MainGameLogEntry, type MainGameView, type RoomState } from '@fgn/shared';
+import { HAND_LIMIT, WIN_DISH_AT, WIN_SWIRL_AT, getRecipe, ingredientName, type MainGameLogEntry, type MainGameView, type RoomState } from '@fgn/shared';
+import { audio } from '../../audio/spatialAudio';
+import { cardDiscard, cardDraw, cardPlay, shopBuy, shopSwap, tradeAccept, tradeCancel, tradeDone, tradeOpen, turnTick, winDish, winSwirl, yourTurn } from '../../audio/mainGameSounds';
 import { Avatar } from '../Avatar';
 import { useRemainingMs } from '../Countdown';
 import { Sheet } from '../lobby/Sheet';
@@ -91,6 +93,47 @@ export default function MainGameScreen({ room, main, selfId, serverNow, error, r
     sceneRef.current?.setWin({ winnerId, recipeId: winRecipe, elapsed: () => (serverNow() - (latest.current.winStartsAt ?? serverNow())) / 1000 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ending, winnerId, winRecipe, orderKey]);
+
+  // SOUNDS (audio/mainGameSounds.ts): what just happened at the table (the first picture makes none), your turn, the trade table, the last seconds of your turn, and the win sequence.
+  const seenSeq = useRef<number | null>(null);
+  useEffect(() => {
+    const newest = main.log.length ? main.log[main.log.length - 1].seq : -1;
+    if (seenSeq.current !== null) {
+      for (const e of main.log) {
+        if (e.seq <= seenSeq.current) continue;
+        if (e.kind === 'draw') audio.playFlat(cardDraw, 0.5);
+        else if (e.kind === 'play') audio.playFlat(cardPlay, 0.6);
+        else if (e.kind === 'discard') audio.playFlat(cardDiscard, 0.5);
+        else if (e.kind === 'shop') audio.playFlat(e.item === 'swap' ? shopSwap : shopBuy, 0.5);
+        else if (e.kind === 'trade') audio.playFlat(tradeDone, 0.6);
+        else if (e.kind === 'tradeCancel') audio.playFlat(tradeCancel, 0.5);
+      }
+    }
+    seenSeq.current = Math.max(seenSeq.current ?? -1, newest);
+  }, [main.log]);
+  const wasMyTurn = useRef(false);
+  useEffect(() => {
+    if (myTurn && !wasMyTurn.current) audio.playFlat(yourTurn, 0.6);
+    wasMyTurn.current = myTurn;
+  }, [myTurn]);
+  const tradeOpened = useRef(false), acceptedCount = useRef(0);
+  useEffect(() => {
+    if (trade && !tradeOpened.current) audio.playFlat(tradeOpen, 0.6);
+    tradeOpened.current = !!trade;
+    const accepted = trade?.accepted.length ?? 0;
+    if (accepted > acceptedCount.current) audio.playFlat(tradeAccept, 0.5);
+    acceptedCount.current = accepted;
+  }, [trade]);
+  useEffect(() => { if (myTurn && !trade && secondsLeft > 0 && secondsLeft <= 5) audio.playFlat(turnTick, 0.5); }, [myTurn, trade, secondsLeft]);
+  const winSoundsFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (room.phase !== 'win' || !winnerId || winSoundsFor.current === winnerId || room.winStartsAt === null) return;
+    winSoundsFor.current = winnerId;
+    const t = (serverNow() - room.winStartsAt) / 1000;
+    if (t < WIN_SWIRL_AT) audio.playFlat(winSwirl, 0.6, WIN_SWIRL_AT - t);
+    if (t < WIN_DISH_AT) audio.playFlat(winDish, 0.7, WIN_DISH_AT - t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room.phase, winnerId]);
 
   // A card that is gone (played, discarded) or a turn that is over clears the selection.
   useEffect(() => { if (selected !== null && (!myTurn || !card)) setSelected(null); }, [selected, myTurn, card]);

@@ -69,7 +69,7 @@ export class TapRaceScene {
   private rig: SpectatorRig;
   private view: { targetId: string | null };
   private zoom = 1; // pulls the camera back on narrow (portrait) screens
-  private textureLoader = new TextureLoader().setCrossOrigin('anonymous'); // profile pictures may live on another site (Supabase)
+  private textureLoader = new TextureLoader().setCrossOrigin('anonymous'); // profile pictures are served by this site, but keep cross-origin loading in case one is hosted elsewhere
   private sparks = new SparkSystem();
   private clicksThisFrame = 0; // other players' clicks are limited per frame so a room of fast tappers stays a pleasant clatter, not a wall of noise
   private progress = 0; // how far through the round we are, 0..1: sparks get fiercer and redder as it grows

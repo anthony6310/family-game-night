@@ -270,6 +270,7 @@ export function registerSockets(io: GameServer, rooms: RoomManager, { onRound, o
     });
     socket.on('room:leave', leave);
     socket.on('main:action', (action, ack) => command(rooms.mainAction(player.id, action && typeof action === 'object' ? action : ({} as never)), ack));
+    socket.on('main:ack-recipe', (ack) => command(rooms.ackRecipe(player.id), ack));
     socket.on('main:new-game', (ack) => command(rooms.newMatch(player.id), ack));
     // Host only: remove another player. Their connection leaves the room first (so they are not sent the state that shows them gone), then they are told.
     socket.on('room:kick', async (targetId, ack) => {

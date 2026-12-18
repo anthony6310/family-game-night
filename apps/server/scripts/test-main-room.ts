@@ -2,7 +2,7 @@
  * The main game inside a room (RoomManager only, no sockets):  npm run test:main-room -w @fgn/server
  * Lobby and countdown into a match, the opening, turns, rounds, timers, offline players, leaving, kicking, winning, the leaderboard, and what each player is sent.
  */
-import { HAND_LIMIT, MIN_MAIN_PLAYERS, getRecipe, type MainGameAction, type Player } from '@fgn/shared';
+import { HAND_LIMIT, MIN_MAIN_PLAYERS, OPENING_FLY_SECONDS, OPENING_LEAD_SECONDS, OPENING_ORDER_SECONDS, OPENING_RECIPE_MAX_SECONDS, getRecipe, type MainGameAction, type Player } from '@fgn/shared';
 import { RoomManager, personalize, type ServerRoomState } from '../src/rooms';
 import { activePlayer, type MainGameState } from '../src/mainGame/engine';
 
@@ -70,6 +70,58 @@ function botTurn(m: Match) {
   const turns = rooms.finishOpening(code, opening.openingEndsAt!)!;
   check('the opening leads to the first turn, with a fresh turn timer', turns.phase === 'turns' && turns.openingEndsAt === null && turns.mainState!.turnEndsAt >= opening.mainState!.turnEndsAt && turns.mainState!.round === 1);
   check('the room list calls the room "Main game" and not joinable', rooms.list()[0].gameName === 'Main game' && rooms.list()[0].phase === 'turns');
+}
+
+// ---------- the opening sequence: timeline and "Got it" ----------
+{
+  const real = new RoomManager({ countdownMs: 0, openingMs: -1, miniGames: false });
+  const made = real.create(player('A'));
+  if (!made.ok) throw new Error('create failed');
+  real.join(made.room.code, player('B'));
+  for (const id of ['A', 'B']) real.setReady(id, true);
+  const t0 = Date.now();
+  const opening = real.finishCountdown(made.room.code, real.stateOf(made.room.code)!.countdownEndsAt!)!;
+  check('the real opening has a lead, then the fly-through (6 s), the turn order (5 s), then the recipe step (up to 20 s)',
+    opening.phase === 'opening' && Math.abs(opening.openingStartsAt! - (t0 + OPENING_LEAD_SECONDS * 1000)) < 200
+    && opening.openingRecipeAt! - opening.openingStartsAt! === (OPENING_FLY_SECONDS + OPENING_ORDER_SECONDS) * 1000
+    && opening.openingEndsAt! - opening.openingRecipeAt! === OPENING_RECIPE_MAX_SECONDS * 1000 && opening.openingAckedIds.length === 0);
+  check('nobody can say "Got it" before the recipe step has started', errorOf(real.ackRecipe('A')) === 'WRONG_PHASE' && real.stateOf(made.room.code)!.openingAckedIds.length === 0);
+  check('...and "Got it" outside the opening is refused too', errorOf(new RoomManager({ countdownMs: 0 }).ackRecipe('nobody')) === 'NOT_IN_ROOM');
+}
+{
+  const m = start(3, { openingMs: 5000, openingRecipeAfterMs: 200 });
+  check('a compressed opening for tests: the recipe step starts a little after it begins', m.st().phase === 'opening' && m.st().openingRecipeAt! - m.st().openingStartsAt! === 200 && m.st().openingEndsAt! - m.st().openingStartsAt! === 5000);
+  const [a, b, c] = m.ids;
+  check('too early', errorOf(m.rooms.ackRecipe(a)) === 'WRONG_PHASE');
+  await new Promise((r) => setTimeout(r, 230));
+  check('once the recipe step has started a player can say "Got it", and everyone is told', m.rooms.ackRecipe(a).ok && m.st().openingAckedIds.join() === a && m.st().phase === 'opening');
+  check('saying it twice changes nothing', m.rooms.ackRecipe(a).ok && m.st().openingAckedIds.length === 1);
+  m.rooms.ackRecipe(b);
+  check('with one player still to go the opening goes on', m.st().phase === 'opening' && m.st().openingAckedIds.length === 2);
+  m.rooms.ackRecipe(c);
+  check('the moment everyone has said it the first turn starts, with a fresh turn timer', m.st().phase === 'turns' && m.st().openingEndsAt === null && m.st().openingStartsAt === null && m.st().openingAckedIds.length === 0 && m.main().turnEndsAt > Date.now() + 50_000);
+  check('...and the opening timer that was waiting is now harmless', m.rooms.finishOpening(m.code, 1) === null);
+}
+{
+  const m = start(3, { openingMs: 5000, openingRecipeAfterMs: 0 });
+  const [a, b, c] = m.ids;
+  m.rooms.setOffline(c);
+  m.rooms.ackRecipe(a);
+  check('the opening does not wait for someone whose phone is offline', m.st().phase === 'opening');
+  m.rooms.ackRecipe(b);
+  check('...the others saying "Got it" is enough', m.st().phase === 'turns' && m.main().hands[c].length === 3);
+  const n = start(3, { openingMs: 5000, openingRecipeAfterMs: 0 });
+  n.rooms.ackRecipe(n.ids[0]); n.rooms.ackRecipe(n.ids[1]);
+  check('two of three said it: still waiting for the third', n.st().phase === 'opening');
+  n.rooms.leave(n.ids[2]);
+  check('the one who was holding the opening up leaving starts the first turn', n.st().phase === 'turns' && n.main().order.length === 2);
+  const o = start(3, { openingMs: 5000, openingRecipeAfterMs: 0 });
+  o.rooms.ackRecipe(o.ids[0]); o.rooms.ackRecipe(o.ids[1]);
+  o.rooms.setOffline(o.ids[2]);
+  check('...and so does the last one going offline', o.st().phase === 'turns');
+  const p = start(2, { openingMs: 60, openingRecipeAfterMs: 0 });
+  await new Promise((r) => setTimeout(r, 90));
+  check('the safety limit: nobody says it and the first turn starts when the time runs out (the timer calls finishOpening)', p.rooms.finishOpening(p.code, p.st().openingEndsAt!) !== null && p.st().phase === 'turns');
 }
 
 // ---------- what each player is sent ----------

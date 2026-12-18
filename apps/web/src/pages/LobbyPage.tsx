@@ -2,7 +2,7 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { STARTING_MAX_MS, TEAM_COLORS, getGame, type GameId } from '@fgn/shared';
 import { RouletteScreen } from '../components/GameCarousel';
-import { MainGamePlaceholder } from '../components/MainGamePlaceholder';
+import { LeaderboardPlaceholder } from '../components/mainGame/LeaderboardPlaceholder';
 import { MiniGameBriefing } from '../components/MiniGameBriefing';
 import { ResultsScreen } from '../components/ResultsScreen';
 import { SessionOverScreen } from '../components/SessionOverScreen';
@@ -37,6 +37,10 @@ const loadPenguinScreen = () => import('../components/PenguinScreen');
 const PenguinScreen = lazy(loadPenguinScreen);
 const loadSantaScreen = () => import('../components/SantaSackScreen');
 const SantaSackScreen = lazy(loadSantaScreen);
+const loadOpeningScreen = () => import('../components/mainGame/OpeningScreen'); // the main game's 3D opening
+const OpeningScreen = lazy(loadOpeningScreen);
+const loadMainGameScreen = () => import('../components/mainGame/MainGameScreen'); // the main game's 3D table
+const MainGameScreen = lazy(loadMainGameScreen);
 const loadFishingScreen = () => import('../components/FishingScreen');
 const FishingScreen = lazy(loadFishingScreen);
 
@@ -70,7 +74,7 @@ const GAME_IMAGES: Partial<Record<GameId, string>> = { 'tap-race': '/games/tap-r
 /** The room screen. It renders whatever phase the server says the room is in; it holds no game logic. */
 export function LobbyPage() {
   const navigate = useNavigate();
-  const { restoring, room: liveRoom, selfId, leaveRoom, returnToLobby, resetRoom, closeRoom, sendAction, serverNow, reportLoaded } = useRoom();
+  const { restoring, room: liveRoom, selfId, leaveRoom, returnToLobby, resetRoom, closeRoom, sendAction, serverNow, reportLoaded, ackRecipe } = useRoom();
   const [error, setError] = useState<string | null>(null);
   // Before every round the screen flashes over the countdown and fades to a plain "starting" page, and the round begins almost at the end of the flash.
   // The server runs that as its own step (phase 'starting') so the game never starts under the flash; the flash itself is the same for every game (see screenFlash.ts).
@@ -78,6 +82,10 @@ export function LobbyPage() {
 
   // The loading page does not just disappear when the round begins: it fades away over the game at the round's reveal moment (see StartingScreen). This is the round whose page has finished fading.
   const [curtainGone, setCurtainGone] = useState<number | null>(null);
+
+  // The main game's opening is 3D too: start downloading it while the lobby counts down, so it is there when the match begins.
+  const lobbyCountdown = liveRoom?.mode === 'main' && liveRoom.phase === 'countdown' && !liveRoom.main;
+  useEffect(() => { if (lobbyCountdown) { void loadOpeningScreen(); void loadMainGameScreen(); } }, [lobbyCountdown]);
 
   // As soon as the host picks a game, start downloading its code so the round can begin instantly.
   const pickedGame = room?.settings.gameId;
@@ -190,9 +198,16 @@ export function LobbyPage() {
     return <>{screen}{curtainUp && <StartingScreen key="curtain" title={getGame(room.settings.gameId)?.name ?? ''} image={room.settings.gameId ? GAME_IMAGES[room.settings.gameId] : undefined}
       revealAt={room.phase === 'playing' ? room.revealAt : null} serverNow={serverNow} onGone={() => setCurtainGone(roundId)} />}</>; // every game stages the shared winner moment inside its own screen (see GAME_RULES.md #2)
   }
-  // The main game: the opening, the turns and the leaderboard (a plain placeholder screen until the 3D table of MVP 7).
-  if (room.main && (room.phase === 'opening' || room.phase === 'turns' || room.phase === 'leaderboard')) {
-    return <MainGamePlaceholder room={room} main={room.main} selfId={selfId} serverNow={serverNow} error={error} run={run} onLeave={leave} />;
+  // The main game's opening: the 3D kitchen, the turn order and the player's private recipe.
+  if (room.main && room.phase === 'opening') {
+    return <Suspense fallback={<p className="center">Getting the kitchen ready…</p>}><OpeningScreen room={room} main={room.main} selfId={selfId} serverNow={serverNow} onAck={ackRecipe} onLeave={leave} /></Suspense>;
+  }
+  // The main game: the 3D table for the turns, and (until the real win sequence of MVP 9) a plain leaderboard.
+  if (room.main && room.phase === 'turns') {
+    return <Suspense fallback={<p className="center">Setting the table…</p>}><MainGameScreen room={room} main={room.main} selfId={selfId} serverNow={serverNow} error={error} run={run} onLeave={leave} /></Suspense>;
+  }
+  if (room.main && room.phase === 'leaderboard') {
+    return <LeaderboardPlaceholder room={room} main={room.main} selfId={selfId} error={error} run={run} onLeave={leave} />;
   }
   // The main game's mini-game, before it starts: the pre-game step and its countdown (a countdown with a match running is always a mini-game's; the lobby's has no match yet).
   if (room.main?.roundComplete && (room.phase === 'briefing' || room.phase === 'countdown')) {

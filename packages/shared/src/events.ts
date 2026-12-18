@@ -494,8 +494,12 @@ export interface RoomState {
   mode: RoomMode;
   /** The main game as THIS player may see it (their own hand and recipe, everyone's bowls): null in the lobby and in the arcade flow. The server cuts it per player (`personalize`). */
   main: MainGameView | null;
-  /** Server clock when the opening sequence ends and the first turn starts, or null. */
+  /** Server clock when the opening sequence ends (the safety limit of the recipe step) and the first turn starts, or null. */
   openingEndsAt: number | null;
+  /** The opening sequence (main game): when its first step starts, when the private recipe step starts (after the fly-through and the turn order), and who has pressed "Got it". Null outside the opening. */
+  openingStartsAt: number | null;
+  openingRecipeAt: number | null;
+  openingAckedIds: string[];
   /** Server clock when the pre-game step ends and everyone is readied by itself, or null. */
   briefingEndsAt: number | null;
   code: string;
@@ -625,6 +629,8 @@ export interface ClientToServerEvents {
   'room:kick': (playerId: string, ack?: (res: Ack<null>) => void) => void;
   /** Host only, on the leaderboard: start over in the same room (back to the lobby, the match forgotten). */
   'main:new-game': (ack?: (res: Ack<null>) => void) => void;
+  /** The opening sequence: "Got it", I have seen my recipe. Only once the recipe step has started. When everyone has, the first turn starts. */
+  'main:ack-recipe': (ack?: (res: Ack<null>) => void) => void;
   /** The team step (the Random tile landed on a team game), host only: the teams are set, start the round. */
   'room:start-teams': (ack?: (res: Ack<null>) => void) => void;
   /** The team step, host only: cancel the start countdown. */

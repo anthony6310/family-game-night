@@ -14,7 +14,16 @@ export const BRIEFING_SECONDS = 60; // the pre-game step before a mini-game read
 /** The numbers a match is played with. A match gets a copy (`defaultRules()`), so the simulator can try other numbers without touching these constants. */
 export interface MainGameRules { actionPoints: number; startHand: number; handLimit: number; turnSeconds: number; extraCopies: number }
 export const MIN_MAIN_PLAYERS = 2; // a match needs at least this many people (it ends if fewer are left)
-export const OPENING_SECONDS = 4; // the placeholder opening sequence before the first turn (MVP 6 makes it the real one)
+/**
+ * THE OPENING SEQUENCE before the first turn, all on the server's clock from `openingStartsAt` (which is OPENING_LEAD_SECONDS after the match is made, so phones have time to build the scene):
+ * the kitchen fly-through, then the turn order, then each player's private recipe (from `openingRecipeAt`), which lasts until every player has pressed "Got it" or the safety limit runs out.
+ */
+export const OPENING_LEAD_SECONDS = 1.5;
+export const OPENING_FLY_SECONDS = 6;
+export const OPENING_ORDER_SECONDS = 5;
+export const OPENING_RECIPE_MAX_SECONDS = 20;
+export const MAIN_GAME_TITLE = 'Family Cook-Off';
+export const RECIPE_MESSAGE = 'Collect all the cards to complete your recipe to win!';
 export const MAIN_GAME_LOG_SIZE = 30; // how many public events the view carries
 
 /** VP (victory points) paid after a mini-game, and what the shop sells (MVP 5 and MVP 8 use these). */

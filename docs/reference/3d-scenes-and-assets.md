@@ -40,6 +40,10 @@ The **screen** (`components/<Game>Screen.tsx`) creates the scene once in an effe
 
 Roach Rumble's own scene (`roach/RoachScene.ts`) shows the kitchen in use: walls as single-sided panels standing behind the cabinets, a dark kitchen with periodic lights, pieces that fade when they block the camera.
 
+## The main game's kitchen kit (MVP 6)
+
+`components/kitchen/KitchenRoom.ts` builds the Roach Rumble kitchen (`buildKitchenUnits`, unchanged) as a smaller, brightly lit room: floor, four walls with splashback, red stripe and chrome cap, a ceiling, and the lights; `KITCHEN_HALF` (24) is the floor's half size (the cabinets stand just outside it, so a camera must stay inside it). The floor and splashback textures are copies of Roach Rumble's (they are private to that file, which stays untouched). `components/kitchen/RoundTable.ts` builds the diner table with a place setting per player and a cloche, and `seat(i, n)` gives positions. `components/mainGame/OpeningScene.ts` is the first scene built on them (a camera route on a time given by `elapsed()`, name tags from `labelTexture.ts`, a ring under the viewer's bowl); `components/mainGame/MainGameScene.ts` is the table scene (state pushed in with `setState`, differences animated, `onProject` reports screen points for HTML name plates) and `IngredientMesh.ts` makes the 3D ingredients; a scene made this way is checked without a server with a temporary staging page (`apps/web/stage-table.html`).
+
 ## Rules of thumb
 
 - Reuse a piece by importing its builder rather than copying it; if a piece needs changes for a new use, wrap it or copy it with a comment saying where it came from so the original game is never altered by accident.

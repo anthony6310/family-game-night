@@ -72,6 +72,8 @@ interface RoomContextValue {
   leaveRoom: () => void;
   /** The main game: do something on your turn (draw, play or discard a card, end the turn). */
   mainAction: (action: MainGameAction) => Promise<string | null>;
+  /** The opening: "Got it", I have seen my recipe. */
+  ackRecipe: () => Promise<string | null>;
   /** Host: remove another player from the room. */
   kick: (playerId: string) => Promise<string | null>;
   /** Host, on the leaderboard: start over in the same room. */
@@ -280,6 +282,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       socket.connect();
     }),
     mainAction: (action) => command((s, ack) => s.emit('main:action', action, ack)),
+    ackRecipe: () => command((s, ack) => s.emit('main:ack-recipe', ack)),
     kick: (playerId) => command((s, ack) => s.emit('room:kick', playerId, ack)),
     newMatch: () => command((s, ack) => s.emit('main:new-game', ack)),
     setColor: (color) => command((s, ack) => s.emit('player:color', color, ack)),

@@ -12,7 +12,7 @@ let failures = 0;
 const check = (name: string, ok: boolean) => { if (!ok) failures++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const httpServer = createGameServer('http://localhost:5173', { countdownMs: 50, openingMs: 100, reconnectGraceMs: 3000, miniGames: false });
+const httpServer = createGameServer('http://localhost:5173', { countdownMs: 50, openingMs: 3000, reconnectGraceMs: 3000, miniGames: false });
 await new Promise<void>((r) => httpServer.listen(0, r));
 const serverUrl = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
 
@@ -66,7 +66,11 @@ try {
   // ---- lobby -> countdown -> opening -> turns ----
   for (const p of [a, b, c]) await cmd((r) => p.socket.emit('player:ready', true, r));
   check('everyone ready: the countdown, then the opening', await until(a, (s) => s.phase === 'opening') && a.latest!.openingEndsAt !== null && a.latest!.main !== null);
-  check('...and then the first turn', await until(a, (s) => s.phase === 'turns') && await until(c, (s) => s.phase === 'turns'));
+  const ackOf = (p: P) => cmd((r) => p.socket.emit('main:ack-recipe', r));
+  check('"Got it": one player says it and everybody is told, the opening goes on', (await ackOf(a)).ok && await until(c, (s) => s.openingAckedIds.includes(a.id) && s.phase === 'opening'));
+  check('a stranger-to-the-opening (not in a room) is refused', errorOf(await new Promise<Ack<null>>((r) => { void connect('Lost').then((x) => x.socket.emit('main:ack-recipe', r)); })) === 'NOT_IN_ROOM');
+  await ackOf(b);
+  check('the moment the last player says it the first turn starts (no waiting for the timer)', (await ackOf(c)).ok && await until(a, (s) => s.phase === 'turns', 1000) && await until(c, (s) => s.phase === 'turns', 1000));
 
   // ---- privacy: what each socket was ever sent ----
   const ps = [a, b, c];

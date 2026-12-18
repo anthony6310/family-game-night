@@ -1,6 +1,6 @@
 # MVP 7: The 3D table (bowls, hand, draw and play)
 
-Status: not started. Depends on: MVP 4, MVP 6 (kitchen kit and ingredient art).
+Status: DONE, waiting for your review. Depends on: MVP 4, MVP 6 (kitchen kit and ingredient art).
 
 ## Goal
 
@@ -34,3 +34,10 @@ Server: none expected (the views and actions exist from MVP 4); small view addit
 ## Risks
 
 - Narrow phones: 8 bowls around a table must stay readable. Plan: seats arranged in an oval, your own seat always nearest the camera, names always on the top layer.
+
+## What was actually done
+
+- `MainGameScene.ts` (table, bowls with dropping ingredients, deck, discard pile, turn ring, flying drawn card, fitted camera), `IngredientMesh.ts` (16 low-poly ingredients), `MainGameScreen.tsx` (HTML plates, timer, feed, hand, action bar, My recipe, Menu with Leave / Remove / End the match, each confirmed). Lazy-loaded from `LobbyPage` for `turns`.
+- `MainGamePlaceholder.tsx` deleted; the leaderboard moved to `LeaderboardPlaceholder.tsx` until MVP 9. The opening's staging files were deleted (approved).
+- No server changes. Checked with a temporary staging page (`apps/web/stage-table.html`) in a headless browser on my own port at phone portrait (5 and 8 players) and landscape; card select enables Play and the bowl target. Not played live on real phones; animations and sound are not judged yet.
+- Left for you: delete `apps/web/stage-table.html` and `apps/web/src/stage/` once the table is approved.

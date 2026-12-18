@@ -7,7 +7,7 @@ import {
   COUNTDOWN_SECONDS, FINISH_SECONDS, RANDOM_GAME, ROULETTE_SECONDS, GAME_INTRO_COUNT_SECONDS, GAME_INTRO_HOLD_SECONDS, ACTIVE_GAMES, GAMES, MAX_PLAYERS, RESULTS_SECONDS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH,
   FLAKE_SECONDS, FROG_SECONDS, GOAT_SECONDS, PIRATE_SECONDS, SHELTER_SECONDS, PENGUIN_SECONDS, SANTA_SECONDS, SNOWBALL_SECONDS, REVEAL_LEAD_MS, STARTING_MAX_MS, STARTING_MS, TAP_RACE_SECONDS, TUG_SECONDS, getGame,
   DEFAULT_ROOM_NAME, MAX_ROOMS, ROOM_NAME_MAX, ROOM_PASSWORD_MAX, type RoomListing,
-  BRIEFING_SECONDS, MIN_MAIN_PLAYERS, OPENING_SECONDS, freeForAllVp, teamVp, type MainGameAction, type RoomMode, type GameAction, type GameId, type GameView, type Player, type RoomError, type RoomPhase, type RoomSettings, type RoomState,
+  BRIEFING_SECONDS, MIN_MAIN_PLAYERS, OPENING_FLY_SECONDS, OPENING_LEAD_SECONDS, OPENING_ORDER_SECONDS, OPENING_RECIPE_MAX_SECONDS, freeForAllVp, teamVp, type MainGameAction, type RoomMode, type GameAction, type GameId, type GameView, type Player, type RoomError, type RoomPhase, type RoomSettings, type RoomState,
   type RoundResult, TEAM_IDS, TEAM_NAMES, isTeamId, type TeamId,
 } from '@fgn/shared';
 import { createAdoptionDay } from './games/adoptionDay';
@@ -33,7 +33,10 @@ export type ServerRoomState = RoomState & { mainState: MainGameState | null };
 interface Room {
   mode: RoomMode; // 'main' (the real flow) or 'arcade' (the old flow, for tests and developing mini-games)
   main: MainGameState | null; // the main game's match (null in the lobby and in the arcade flow)
-  openingEndsAt: number | null; // when the opening sequence before the first turn ends
+  openingEndsAt: number | null; // when the opening sequence before the first turn ends (at the latest)
+  openingStartsAt: number | null;
+  openingRecipeAt: number | null; // when the private recipe step starts
+  openingAcked: Set<string>; // who pressed "Got it"
   briefingEndsAt: number | null; // when the pre-game step before a mini-game ends (everyone is then readied by itself)
   code: string;
   hostId: string;
@@ -117,14 +120,16 @@ export class RoomManager {
   private arcade: boolean; // the old flow (the host picks a mini-game, everyone readies up, it runs, back to the lobby): for tests and developing mini-games. Otherwise the main game runs.
   private miniGames: boolean; // main game: does a mini-game run after every round? (false only in tests of the turns themselves)
   private briefingMs: number; // how long the pre-game step lasts before everyone is readied by itself
+  private openingRecipeAfterMs: number | undefined; // tests: when the recipe step starts, from the start of the opening (default: at once)
   private openingMs: number; // how long the opening sequence before the first turn lasts (0 in tests that shorten the countdown, unless they ask)
 
   /** Durations are injectable so tests can run fast. */
-  constructor(options: { countdownMs?: number; roundMs?: number; snowballMs?: number; resultsMs?: number; finishMs?: number; startingMs?: number; startingMaxMs?: number; introMs?: number; rouletteMs?: number; forceRandom?: GameId | null; arcade?: boolean; openingMs?: number; miniGames?: boolean; briefingMs?: number } = {}) {
+  constructor(options: { countdownMs?: number; roundMs?: number; snowballMs?: number; resultsMs?: number; finishMs?: number; startingMs?: number; startingMaxMs?: number; introMs?: number; rouletteMs?: number; forceRandom?: GameId | null; arcade?: boolean; openingMs?: number; miniGames?: boolean; briefingMs?: number; openingRecipeAfterMs?: number } = {}) {
+    this.openingRecipeAfterMs = options.openingRecipeAfterMs;
     this.miniGames = options.miniGames ?? true;
     this.briefingMs = options.briefingMs ?? BRIEFING_SECONDS * 1000;
     this.arcade = options.arcade ?? false;
-    this.openingMs = options.openingMs ?? (options.countdownMs !== undefined ? 0 : OPENING_SECONDS * 1000);
+    this.openingMs = options.openingMs ?? (options.countdownMs !== undefined ? 0 : -1); // (-1: the real sequence; 0: none, in tests that shorten the countdown; otherwise a test's total length)
     this.forceRandom = options.forceRandom ?? null; // (only tests use this: it makes the Random tile land on one game, even a team game)
     this.countdownMs = options.countdownMs ?? COUNTDOWN_SECONDS * 1000;
     this.rouletteMs = options.rouletteMs ?? (options.countdownMs !== undefined ? 0 : ROULETTE_SECONDS * 1000);
@@ -192,6 +197,9 @@ export class RoomManager {
       sessionWinner: null,
       main: null,
       openingEndsAt: null,
+      openingStartsAt: null,
+      openingRecipeAt: null,
+      openingAcked: new Set(),
       briefingEndsAt: null,
       mode: this.arcade ? 'arcade' : 'main',
     };
@@ -399,6 +407,7 @@ export class RoomManager {
     room.offline.add(playerId);
     room.ready.delete(playerId);
     if (room.phase === 'turns') this.settleTurns(room); // (an offline player's turn is passed so nobody waits for them)
+    this.startIfAllAcked(room); // (the opening does not wait for someone who is offline)
     if (room.phase === 'playing' && room.game) { // (let go of the controls: no one should keep skating on their last steer)
       this.gameAction(playerId, { type: 'steer', x: 0, z: 0 });
       this.gameAction(playerId, { type: 'sprint', on: false });
@@ -754,14 +763,26 @@ export class RoomManager {
     room.roundsPlayed = 0;
     room.roundSeq++;
     room.main = createMainGame(this.participants(room), now);
-    if (this.openingMs <= 0) { this.startTurns(room); return; }
+    if (this.openingMs === 0) { this.startTurns(room); return; }
     room.phase = 'opening';
-    room.openingEndsAt = now + this.openingMs;
+    room.openingAcked.clear();
+    if (this.openingMs < 0) { // the real sequence: a short lead, the fly-through, the turn order, then the private recipe step (until everyone has seen it, or the safety limit)
+      room.openingStartsAt = now + OPENING_LEAD_SECONDS * 1000;
+      room.openingRecipeAt = room.openingStartsAt + (OPENING_FLY_SECONDS + OPENING_ORDER_SECONDS) * 1000;
+      room.openingEndsAt = room.openingRecipeAt + OPENING_RECIPE_MAX_SECONDS * 1000;
+    } else { // (tests: a compressed sequence)
+      room.openingStartsAt = now;
+      room.openingRecipeAt = now + (this.openingRecipeAfterMs ?? 0);
+      room.openingEndsAt = now + this.openingMs;
+    }
   }
 
   private startTurns(room: Room) {
     room.phase = 'turns';
     room.openingEndsAt = null;
+    room.openingStartsAt = null;
+    room.openingRecipeAt = null;
+    room.openingAcked.clear();
     room.main = restartTurnTimer(room.main!, Date.now());
     this.settleTurns(room);
   }
@@ -772,6 +793,26 @@ export class RoomManager {
     if (!room || room.phase !== 'opening' || room.openingEndsAt !== expectedEndsAt) return null;
     this.startTurns(room);
     return toState(room);
+  }
+
+  /**
+   * "Got it": the player has seen their private recipe. Only once the recipe step has started. When every player who is still connected has, the first turn starts at once (otherwise it starts when
+   * the safety limit runs out). Asking twice is harmless.
+   */
+  ackRecipe(playerId: string): Result {
+    const room = this.roomFor(playerId);
+    if (!room) return fail('NOT_IN_ROOM');
+    if (room.phase !== 'opening' || room.openingRecipeAt === null || Date.now() < room.openingRecipeAt) return fail('WRONG_PHASE');
+    room.openingAcked.add(playerId);
+    this.startIfAllAcked(room);
+    return ok(room);
+  }
+
+  /** In the opening's recipe step: begin the turns once everybody who is still here (not offline) has pressed "Got it". */
+  private startIfAllAcked(room: Room) {
+    if (room.phase !== 'opening' || room.openingRecipeAt === null || Date.now() < room.openingRecipeAt) return;
+    const waiting = [...room.players.keys()].filter((id) => !room.offline.has(id) && !room.openingAcked.has(id));
+    if (waiting.length === 0 && room.players.size > room.offline.size) this.startTurns(room);
   }
 
   /** A player does something on their turn (draw, play, discard, end the turn). The engine decides; its reason for refusing becomes the error. */
@@ -873,10 +914,12 @@ export class RoomManager {
 
   /** A player left while a match was running: their cards go to the discard pile and the turns carry on; too few players left ends the match. */
   private afterMatchLeave(room: Room, playerId: string) {
+    room.openingAcked.delete(playerId);
     room.main = removeFromMatch(room.main!, playerId, Date.now());
     if (room.phase === 'leaderboard') return;
     if (room.players.size < MIN_MAIN_PLAYERS) { this.endMatch(room); return; }
     if (room.phase === 'turns') this.settleTurns(room);
+    this.startIfAllAcked(room); // (the opening was waiting for the one who left)
   }
 
   /** The match is over for good (too few players, the host ended it, or a new game): back to the lobby, with nothing remembered. */
@@ -991,6 +1034,9 @@ export class RoomManager {
     room.phase = keepMatch ? 'turns' : 'lobby'; // (keepMatch: a mini-game of the main game is over: the match carries on with the next round of turns)
     if (!keepMatch) room.main = null;
     room.openingEndsAt = null;
+    room.openingStartsAt = null;
+    room.openingRecipeAt = null;
+    room.openingAcked.clear();
     room.briefingEndsAt = null;
     if (room.loneRound) { // the one-against-all sides were for that round only: shuffle everyone onto balanced random teams again for the next team game
       room.loneRound = false;
@@ -1119,6 +1165,9 @@ function toState(room: Room): ServerRoomState {
     main: null, // (the per-player view: filled in by `personalize`)
     mainState: room.main,
     openingEndsAt: room.openingEndsAt,
+    openingStartsAt: room.openingStartsAt,
+    openingRecipeAt: room.openingRecipeAt,
+    openingAckedIds: [...room.openingAcked],
     briefingEndsAt: room.briefingEndsAt,
     code: room.code,
     name: room.name,

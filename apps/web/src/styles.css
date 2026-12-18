@@ -550,7 +550,9 @@ button.chip { cursor: pointer; }
 .chip { width: auto; margin: 0; padding: 0.35rem 0.8rem; border-radius: 1rem; font-size: 0.85rem; background: rgba(28, 18, 34, 0.8); color: #fff; }
 .table-feed { position: absolute; left: 0.7rem; right: 0.7rem; bottom: 15.5rem; list-style: none; margin: 0; padding: 0; text-align: center; font-size: 0.8rem; text-shadow: 0 1px 5px #000; pointer-events: none; display: flex; flex-direction: column; gap: 0.1rem; }
 .table-feed li:nth-child(1) { opacity: 0.45; } .table-feed li:nth-child(2) { opacity: 0.7; }
-.table-hand { position: absolute; left: 0; right: 0; bottom: 0; padding: 0.4rem 0.5rem max(0.9rem, calc(0.5rem + env(safe-area-inset-bottom))); background: linear-gradient(transparent, rgba(24, 14, 30, 0.88) 22%); display: flex; flex-direction: column; gap: 0.35rem; align-items: center; }
+.table-hand { position: absolute; left: 0; right: 0; bottom: 0; padding: 0.4rem 0.5rem max(0.9rem, calc(0.5rem + env(safe-area-inset-bottom))); display: flex; flex-direction: column; gap: 0.35rem; align-items: center; pointer-events: none; }
+.table-hand > * { pointer-events: auto; }
+.hand-info, .card-help, .card-hint { text-shadow: 0 1px 6px #000, 0 0 12px #000; }
 .table-error { margin: 0; padding: 0.25rem 0.8rem; border-radius: 0.8rem; background: #7a1f1a; font-size: 0.85rem; font-weight: 700; }
 .hand-info { display: flex; align-items: center; gap: 0.7rem; font-size: 0.8rem; min-height: 1.4rem; }
 .ap { display: inline-flex; align-items: center; gap: 0.25rem; }
@@ -567,7 +569,7 @@ button.chip { cursor: pointer; }
 .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.35rem; width: 100%; max-width: 30rem; }
 .actions button { width: auto; flex: 1 1 4.2rem; margin: 0; padding: 0.55rem 0.3rem; font-size: 0.9rem; }
 @media (orientation: landscape) and (max-height: 520px) {
-  .table-hand { left: auto; width: min(52%, 26rem); top: 3rem; bottom: 0; justify-content: flex-end; background: linear-gradient(to left, rgba(24, 14, 30, 0.9) 70%, transparent); }
+  .table-hand { left: auto; width: min(52%, 26rem); top: 3rem; bottom: 0; justify-content: flex-end; }
   .table-feed { left: 0.7rem; right: auto; bottom: 0.6rem; text-align: left; }
 }
 
@@ -580,7 +582,7 @@ button.chip { cursor: pointer; }
 .hand-cards.pick { flex-wrap: wrap; padding-top: 0; }
 .hand-free { color: #7dffb0; font-weight: 800; }
 .trade-banner { margin: 0; padding: 0.25rem 0.8rem; border-radius: 0.8rem; background: rgba(240, 180, 41, 0.25); border: 1px solid #f0b429; font-size: 0.85rem; font-weight: 700; text-align: center; }
-.trade-panel { width: 100%; max-width: 30rem; display: flex; flex-direction: column; align-items: center; gap: 0.35rem; }
+.trade-panel { background: rgba(24, 14, 30, 0.88); border-radius: 1rem; padding: 0.5rem; box-sizing: border-box; width: 100%; max-width: 30rem; display: flex; flex-direction: column; align-items: center; gap: 0.35rem; }
 .trade-head { margin: 0; display: flex; gap: 0.6rem; align-items: center; }
 .trade-sides { display: flex; gap: 0.5rem; width: 100%; }
 .trade-side { flex: 1; min-width: 0; background: rgba(255, 255, 255, 0.1); border: 2px solid transparent; border-radius: 0.8rem; padding: 0.3rem 0.4rem; text-align: center; }
@@ -616,3 +618,22 @@ button.chip { cursor: pointer; }
 @media (orientation: landscape) and (max-height: 520px) { .leaderboard { left: auto; width: min(52%, 28rem); top: 3rem; max-height: none; background: linear-gradient(to left, rgba(24, 14, 30, 0.94) 75%, transparent); } }
 .opening.opening-overlay { background: transparent; pointer-events: none; z-index: 5; }
 .opening-overlay button, .opening-overlay .opening-recipe { pointer-events: auto; }
+
+/* Your hand as playing cards (components/mainGame/CardHand): a fan with one card in focus; swipe sideways, up (play) or down (discard). */
+.card-hand { width: 100%; display: flex; flex-direction: column; align-items: center; user-select: none; -webkit-user-select: none; }
+.card-fan { position: relative; width: 100%; height: 11.4rem; display: flex; justify-content: center; align-items: flex-end; cursor: grab; }
+.play-card { position: absolute; bottom: 0.3rem; left: 50%; margin: 0 0 0 -3.5rem; width: 7rem; height: 10rem; padding: 0.35rem 0.3rem; border-radius: 0.8rem; background: linear-gradient(160deg, #fffdf6, #f6ecd3); color: #3a2a1a; border: 3px solid #cbb994; box-shadow: 0 0.3rem 0.8rem rgba(0, 0, 0, 0.45); display: flex; flex-direction: column; align-items: center; justify-content: space-between; transition: transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1), opacity 0.2s; touch-action: none; will-change: transform; }
+.play-card.dragging, .play-card.leaving { transition: none; }
+.play-card.leaving { transition: transform 0.25s ease-in, opacity 0.25s; }
+.play-card.need { border-color: #3fae6a; }
+.play-card.focus { box-shadow: 0 0.5rem 1.2rem rgba(0, 0, 0, 0.55), 0 0 0 2px rgba(255, 226, 122, 0.5); }
+.pc-corner { align-self: flex-start; font-size: 0.6rem; font-weight: 900; text-transform: uppercase; letter-spacing: 0.03em; color: #8a6a3a; }
+.pc-corner-b { align-self: flex-end; transform: rotate(180deg); }
+.pc-name { font-size: 0.85rem; font-weight: 900; }
+.pc-need { position: absolute; top: 1.35rem; left: 0; right: 0; text-align: center; font-size: 0.55rem; font-weight: 900; color: #fff; background: #3fae6a; padding: 0.05rem 0; }
+.card-hint { margin: 0; min-height: 1.3rem; font-size: 0.95rem; font-weight: 900; opacity: 0; transition: opacity 0.1s; }
+.card-hint.show { opacity: 1; color: #ffe27a; }
+.card-hint.ready { color: #7dffb0; }
+.card-hint.ready.discard { color: #ff9a8e; }
+.card-help { margin: 0.1rem 0 0.2rem; font-size: 0.7rem; opacity: 0.65; text-align: center; line-height: 1.3; }
+@media (orientation: landscape) and (max-height: 520px) { .card-fan { height: 9.5rem; } .play-card { width: 5.8rem; height: 8.4rem; margin-left: -2.9rem; } .card-help { display: none; } }

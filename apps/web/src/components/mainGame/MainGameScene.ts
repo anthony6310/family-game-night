@@ -22,7 +22,7 @@ export interface ScreenPoint { x: number; y: number }
 /** The open trade table as this phone may see it: `left` and `right` are the two traders (the cards are null for everyone else, who only see the VP). */
 export interface TableTrade { leftId: string; rightId: string; vp: [number, number]; cards: [readonly IngredientId[], readonly IngredientId[]] | null }
 
-const BOWL_Y = TABLE_TOP + 0.2; // where the inside of a bowl starts
+const BOWL_Y = TABLE_TOP + 0.11; // where the inside of a bowl starts
 /** The win sequence: who won with which recipe, and `elapsed()` = seconds since it began on the SERVER's clock (so every phone shows the same moment). */
 /** The opening sequence (the camera circles the table, each place is named in turn order, your own bowl glows) on the SAME scene and camera as the turns, so nothing cuts when the first turn starts. `elapsed()` = seconds since it began on the SERVER's clock. */
 export interface TableOpening { elapsed: () => number; names: Record<string, string> }
@@ -30,6 +30,7 @@ const ORBIT_TURN = Math.PI * 2.3; // how far the camera travels round the table 
 const ORBIT_START = { r: 17, h: 10.4 };
 export interface TableWin { winnerId: string; recipeId: RecipeId; elapsed: () => number }
 const backOut = (k: number) => { const c = 1.7; return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2); };
+const DECK_X = 1.95; // the deck and the discard pile stand either side of the centerpiece bowl
 const DROP_SECONDS = 0.55;
 const FLIGHT_SECONDS = 0.6;
 const TRADE_X = 1.45; // how far from the middle each side of the trade table is
@@ -107,7 +108,7 @@ export class MainGameScene {
     const colors: string[] = [];
     players.forEach((p, i) => { const s = (i - me + n) % n; this.seatOf.set(p.id, s); colors[s] = p.color; });
     this.table = new RoundTable(colors);
-    this.table.cloche.visible = false; // (the win sequence brings it back)
+    this.fillCenterpiece();
     this.scene.add(this.table.object);
 
     // the pendant lamp over the table (the same in the opening and the turns)
@@ -146,8 +147,8 @@ export class MainGameScene {
     this.extras.push(redMat, creamMat, cardGeometry);
     this.deckCards = new Mesh(cardGeometry, redMat);
     this.pileCards = new Mesh(cardGeometry, creamMat);
-    this.deck.position.set(-1.25, TABLE_TOP, 0);
-    this.pile.position.set(1.25, TABLE_TOP, 0);
+    this.deck.position.set(-DECK_X, TABLE_TOP, 0);
+    this.pile.position.set(DECK_X, TABLE_TOP, 0);
     this.pile.rotation.y = 0.12;
     this.deck.add(this.deckCards);
     this.pile.add(this.pileCards);
@@ -156,6 +157,20 @@ export class MainGameScene {
     this.resizeObserver.observe(container);
     this.resize();
     this.rafId = requestAnimationFrame(this.frame);
+  }
+
+  /** The centerpiece: a heap of ingredients in the big bowl in the middle of the table. Decoration only. */
+  private fillCenterpiece() {
+    const kinds: IngredientId[] = ['tomato', 'lemon', 'onion', 'carrot', 'garlic', 'potato', 'chili', 'egg', 'basil', 'cheese', 'tomato', 'lemon', 'carrot'];
+    kinds.forEach((id, i) => {
+      const ring = i < 7 ? 0.55 : i < 12 ? 0.28 : 0;
+      const a = i * 2.4, y = i < 7 ? 0.28 : i < 12 ? 0.52 : 0.75;
+      const piece = this.factory.make(id);
+      piece.scale.setScalar(0.62);
+      piece.position.set(Math.cos(a) * ring, TABLE_TOP + y, Math.sin(a) * ring);
+      piece.rotation.set(0, a * 1.7, (i % 3 - 1) * 0.3);
+      this.table.centerpiece.add(piece);
+    });
   }
 
   /** The world position of the middle of a player's bowl. */
@@ -205,7 +220,7 @@ export class MainGameScene {
         mesh.rotation.y = 0.5;
         this.scene.add(mesh);
         const y = TABLE_TOP + this.pileCards.scale.y;
-        this.pileTop.item = { mesh, at: first ? -10 : now(), x: 1.25, y, z: 0, from: 2.6 };
+        this.pileTop.item = { mesh, at: first ? -10 : now(), x: DECK_X, y, z: 0, from: 2.6 };
       }
     }
     // draws: a card flies from the deck to whoever drew it (the log tells who)
@@ -215,7 +230,7 @@ export class MainGameScene {
         if (e.seq > this.seenSeq && e.kind === 'draw' && this.seatOf.has(e.playerId)) {
           const mesh = new Mesh(this.flightGeometry, this.flightMaterial);
           this.scene.add(mesh);
-          this.flights.push({ mesh, at: now(), from: new Vector3(-1.25, TABLE_TOP + 0.9, 0), to: this.bowlPoint(e.playerId, 0.4) });
+          this.flights.push({ mesh, at: now(), from: new Vector3(-DECK_X, TABLE_TOP + 0.9, 0), to: this.bowlPoint(e.playerId, 0.4) });
         }
       }
     }
@@ -231,14 +246,13 @@ export class MainGameScene {
     } else this.ring.visible = false;
   }
 
-  /** Starts (or, with null, ends) the opening sequence on this scene: the cloche shows instead of the deck, the camera follows the opening route (it ends exactly on the home view), each place is named in turn order. */
+  /** Starts (or, with null, ends) the opening sequence on this scene: the deck and discard pile are hidden, the camera follows the opening route (it ends exactly on the home view), each place is named in turn order. */
   setOpening(opening: TableOpening | null) {
     for (const tag of this.tags) { this.scene.remove(tag); disposeNameTag(tag); }
     this.tags = [];
     if (this.openRing) { this.scene.remove(this.openRing); this.openRing = null; }
     for (const s of this.table.settings) s.bowl.scale.setScalar(1);
     this.opening = opening;
-    this.table.cloche.visible = !!opening;
     this.deck.visible = this.pile.visible = !opening && !this.tradeOn;
     if (!opening) return;
     this.players.forEach((p, i) => {
@@ -293,7 +307,7 @@ export class MainGameScene {
     if (!win) return;
     this.dish = buildDish(win.recipeId);
     const b = this.bowlPoint(win.winnerId);
-    this.dish.object.position.set(b.x, TABLE_TOP + 0.15, b.z);
+    this.dish.object.position.set(b.x, TABLE_TOP + 0.06, b.z);
     this.dish.object.visible = false;
     this.scene.add(this.dish.object);
   }
@@ -355,6 +369,7 @@ export class MainGameScene {
   setTrade(trade: TableTrade | null) {
     this.tradeOn = trade !== null;
     this.deck.visible = this.pile.visible = !trade && !this.opening;
+    this.table.centerpiece.visible = !trade; // (the offers lie where it stands)
     this.tradeGroup.clear();
     if (!trade) return;
     // `left` is laid out on the left of the table and `right` on the right (the screen gives the viewer the right side when they are one of the two)

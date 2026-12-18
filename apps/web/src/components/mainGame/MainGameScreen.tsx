@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HAND_LIMIT, WIN_DISH_AT, WIN_SWIRL_AT, getRecipe, ingredientName, type MainGameLogEntry, type MainGameView, type RoomState } from '@fgn/shared';
 import { audio } from '../../audio/spatialAudio';
 import { cardDiscard, cardDraw, cardPlay, shopBuy, shopSwap, tradeAccept, tradeCancel, tradeDone, tradeOpen, turnTick, winDish, winSwirl, yourTurn } from '../../audio/mainGameSounds';
+import { CardHand } from './CardHand';
 import { Avatar } from '../Avatar';
 import { useRemainingMs } from '../Countdown';
 import { Sheet } from '../lobby/Sheet';
@@ -44,8 +45,6 @@ export default function MainGameScreen({ room, main, selfId, serverNow, error, r
   const container = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<MainGameScene | null>(null);
   const plates = useRef(new Map<string, HTMLElement>());
-  const bowlButton = useRef<HTMLButtonElement | null>(null);
-  const [selected, setSelected] = useState<number | null>(null);
   const [panel, setPanel] = useState<null | 'recipe' | 'menu' | 'shop' | 'partner'>(null);
   const [confirm, setConfirm] = useState<null | { text: string; yes: () => void }>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -59,7 +58,6 @@ export default function MainGameScreen({ room, main, selfId, serverNow, error, r
   const myTurn = main.activeId === selfId && room.phase === 'turns';
   const secondsLeft = Math.ceil(useRemainingMs(main.turnEndsAt, serverNow) / 1000);
   const needs = (ingredient: string) => !!recipe && (recipe.ingredients as readonly string[]).includes(ingredient) && !myBowl.includes(ingredient as never);
-  const card = you?.hand.find((c) => c.id === selected) ?? null;
   const orderKey = main.order.join(',');
   const trade = main.trade;
   const latest = useLatest(room);
@@ -82,8 +80,6 @@ export default function MainGameScreen({ room, main, selfId, serverNow, error, r
     const scene = new MainGameScene(container.current, main.order.map((id) => ({ id, color: room.colors[id] ?? FALLBACK_COLOR })), selfId);
     scene.onProject = (points: Record<string, ScreenPoint>) => {
       for (const [id, el] of plates.current) { const p = points[id]; if (p) el.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -100%)`; }
-      const b = selfId ? points[`bowl:${selfId}`] : null;
-      if (b && bowlButton.current) bowlButton.current.style.transform = `translate(${b.x.toFixed(1)}px, ${b.y.toFixed(1)}px) translate(-50%, -50%)`;
     };
     sceneRef.current = scene;
     return () => { scene.dispose(); sceneRef.current = null; };
@@ -150,15 +146,13 @@ export default function MainGameScreen({ room, main, selfId, serverNow, error, r
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opening, orderKey]);
 
-  // A card that is gone (played, discarded) or a turn that is over clears the selection.
-  useEffect(() => { if (selected !== null && (!myTurn || !card)) setSelected(null); }, [selected, myTurn, card]);
   useEffect(() => { if (!notice) return; const id = setTimeout(() => setNotice(null), 2600); return () => clearTimeout(id); }, [notice]);
 
   const act = useCallback((action: Parameters<typeof mainAction>[0]) => { void run(mainAction(action)); }, [run, mainAction]);
   const free = myTurn && !trade && main.freePlays > 0;
   const canDraw = myTurn && !trade && main.ap > 0 && (you?.hand.length ?? 0) < HAND_LIMIT && main.deckCount + main.discard.length > 0;
-  const canPlay = myTurn && !trade && (main.ap > 0 || free) && !!card && needs(card.ingredient);
-  const play = () => { if (canPlay && card) act({ type: 'play', cardId: card.id }); };
+  const canPlay = myTurn && !trade && (main.ap > 0 || free);
+  const canDiscard = myTurn && !trade && main.ap > 0;
   // The trade table in 3D: the camera moves in and the two offers are laid out (the other trader on the left, you on the right).
   useEffect(() => {
     if (!trade) { sceneRef.current?.setTrade(null); return; }
@@ -198,7 +192,6 @@ export default function MainGameScreen({ room, main, selfId, serverNow, error, r
             </div>
           );
         })}
-        {myTurn && card && canPlay && <button ref={bowlButton} className="bowl-target" aria-label="Play the card into your bowl" onClick={play}>Tap to play</button>}
       </div>
 
       <header className="table-top">
@@ -225,23 +218,10 @@ export default function MainGameScreen({ room, main, selfId, serverNow, error, r
           <span className="ap" aria-label={`${main.ap} action points`}>{Array.from({ length: Math.max(main.ap, 2) }, (_, i) => <i key={i} className={myTurn && i < main.ap ? 'on' : ''} />)}<small>AP</small></span>
           {free && <span className="hand-free">Free play x{main.freePlays}</span>}
           <span className="hand-vp">{selfId ? (main.players[selfId]?.vp ?? 0) : 0} VP</span>
-          {card && !needs(card.ingredient) && <span className="hand-hint">Not in your recipe: discard it{/* (trading arrives with the shop) */}</span>}
         </div>
-        <ul className="hand-cards">
-          {you?.hand.map((c) => (
-            <li key={c.id}>
-              <button className={`hand-card${c.id === selected ? ' selected' : ''}${needs(c.ingredient) ? ' need' : ''}`} onClick={() => setSelected(c.id === selected ? null : c.id)} aria-pressed={c.id === selected}>
-                <IngredientIcon id={c.ingredient} size={44} />
-                <span>{ingredientName(c.ingredient)}</span>
-              </button>
-            </li>
-          ))}
-          {you && you.hand.length === 0 && <li className="hand-empty">No cards in hand</li>}
-        </ul>
+        {you && <CardHand hand={you.hand} needed={(c) => needs(c.ingredient)} canPlay={canPlay} canDiscard={canDiscard} onPlay={(c) => act({ type: 'play', cardId: c.id })} onDiscard={(c) => act({ type: 'discard', cardId: c.id })} onNotice={setNotice} />}
         <div className="actions">
           <button className="primary" disabled={!canDraw} onClick={() => act({ type: 'draw' })}>Draw</button>
-          <button disabled={!canPlay} onClick={play}>Play</button>
-          <button disabled={!(myTurn && !trade && main.ap > 0 && card)} onClick={() => card && act({ type: 'discard', cardId: card.id })}>Discard</button>
           <button disabled={!!trade} onClick={() => (!myTurn ? setNotice('You can trade on your own turn') : main.ap < 1 ? setNotice('Trading costs an action point') : setPanel('partner'))}>Trade</button>
           <button disabled={!!trade} onClick={() => (myTurn ? setPanel('shop') : setNotice('You can shop on your own turn'))}>Shop</button>
           <button disabled={!myTurn || !!trade} onClick={() => act({ type: 'endTurn' })}>End turn</button>

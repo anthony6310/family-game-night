@@ -1,7 +1,8 @@
 import {
-  BoxGeometry, Color, CylinderGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PointLight, RingGeometry, Scene, SphereGeometry, Vector3, WebGLRenderer, DoubleSide,
+  BoxGeometry, Color, ConeGeometry, CylinderGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PointLight, RingGeometry, Scene, SphereGeometry, Sprite, Vector3, WebGLRenderer, DoubleSide,
 } from 'three';
-import { WIN_DISH_AT, WIN_SECONDS, WIN_SWIRL_AT, type IngredientId, type MainGameLogEntry, type RecipeId } from '@fgn/shared';
+import { OPENING_FLY_SECONDS, OPENING_ORDER_SECONDS, WIN_DISH_AT, WIN_SECONDS, WIN_SWIRL_AT, type IngredientId, type MainGameLogEntry, type RecipeId } from '@fgn/shared';
+import { createNameTag, disposeNameTag } from '../labelTexture';
 import { KitchenRoom } from '../kitchen/KitchenRoom';
 import { RoundTable, TABLE_TOP, seat } from '../kitchen/RoundTable';
 import { IngredientFactory } from './IngredientMesh';
@@ -23,6 +24,10 @@ export interface TableTrade { leftId: string; rightId: string; vp: [number, numb
 
 const BOWL_Y = TABLE_TOP + 0.2; // where the inside of a bowl starts
 /** The win sequence: who won with which recipe, and `elapsed()` = seconds since it began on the SERVER's clock (so every phone shows the same moment). */
+/** The opening sequence (the camera circles the table, each place is named in turn order, your own bowl glows) on the SAME scene and camera as the turns, so nothing cuts when the first turn starts. `elapsed()` = seconds since it began on the SERVER's clock. */
+export interface TableOpening { elapsed: () => number; names: Record<string, string> }
+const ORBIT_TURN = Math.PI * 2.3; // how far the camera travels round the table in the opening
+const ORBIT_START = { r: 17, h: 10.4 };
 export interface TableWin { winnerId: string; recipeId: RecipeId; elapsed: () => number }
 const backOut = (k: number) => { const c = 1.7; return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2); };
 const DROP_SECONDS = 0.55;
@@ -70,6 +75,10 @@ export class MainGameScene {
   private tradeGroup = new Group();
   private tradeOn = false;
   private win: TableWin | null = null;
+  private opening: TableOpening | null = null;
+  private tags: Sprite[] = [];
+  private openRing: Mesh | null = null;
+  private back = 1;
   private dish: Dish | null = null;
   private flash: Mesh;
   private flashLight = new PointLight('#fff2c0', 0, 30, 1.4);
@@ -101,9 +110,18 @@ export class MainGameScene {
     this.table.cloche.visible = false; // (the win sequence brings it back)
     this.scene.add(this.table.object);
 
-    const lamp = new PointLight('#ffe2b0', 60, 70, 1.1); // (no shade: the camera looks down from above)
-    lamp.position.set(0, 10, 2);
-    this.scene.add(lamp);
+    // the pendant lamp over the table (the same in the opening and the turns)
+    const shadeMat = new MeshStandardMaterial({ color: '#d4453f', roughness: 0.5, side: DoubleSide });
+    const shade = new Mesh(new ConeGeometry(2.4, 1.7, 24, 1, true), shadeMat);
+    shade.position.y = 10.4;
+    const cord = new Mesh(new CylinderGeometry(0.05, 0.05, 2.6, 6), new MeshStandardMaterial({ color: '#222' }));
+    cord.position.y = 12.2 - 0.9;
+    const bulb = new Mesh(new SphereGeometry(0.4, 12, 8), new MeshBasicMaterial({ color: '#fff1c4' }));
+    bulb.position.y = 9.8;
+    const lamp = new PointLight('#ffe2b0', 45, 46, 1.2);
+    lamp.position.y = 9.4;
+    this.scene.add(shade, cord, bulb, lamp);
+    this.extras.push(shade.geometry, shadeMat, cord.geometry, cord.material as MeshStandardMaterial, bulb.geometry, bulb.material as MeshBasicMaterial);
 
     // the turn ring
     const ringMat = new MeshBasicMaterial({ color: '#ffe27a', transparent: true, opacity: 0.9, side: DoubleSide, depthWrite: false });
@@ -213,6 +231,57 @@ export class MainGameScene {
     } else this.ring.visible = false;
   }
 
+  /** Starts (or, with null, ends) the opening sequence on this scene: the cloche shows instead of the deck, the camera follows the opening route (it ends exactly on the home view), each place is named in turn order. */
+  setOpening(opening: TableOpening | null) {
+    for (const tag of this.tags) { this.scene.remove(tag); disposeNameTag(tag); }
+    this.tags = [];
+    if (this.openRing) { this.scene.remove(this.openRing); this.openRing = null; }
+    for (const s of this.table.settings) s.bowl.scale.setScalar(1);
+    this.opening = opening;
+    this.table.cloche.visible = !!opening;
+    this.deck.visible = this.pile.visible = !opening && !this.tradeOn;
+    if (!opening) return;
+    this.players.forEach((p, i) => {
+      const tag = createNameTag(`${i + 1}. ${opening.names[p.id] ?? '?'}`, p.color);
+      const s = seat(this.seatOf.get(p.id) ?? 0, this.n);
+      tag.position.set(s.x, TABLE_TOP + 2.7, s.z);
+      tag.scale.set(0.001, 0.001, 1);
+      this.scene.add(tag);
+      this.tags.push(tag);
+    });
+    const me = seat(0, this.n);
+    const ringMat = new MeshBasicMaterial({ color: this.players.find((p) => this.seatOf.get(p.id) === 0)?.color ?? '#ffffff', transparent: true, opacity: 0, side: DoubleSide, depthWrite: false });
+    const geometry = new RingGeometry(0.95, 1.25, 32).rotateX(-Math.PI / 2);
+    this.openRing = new Mesh(geometry, ringMat);
+    this.openRing.position.set(me.x, TABLE_TOP + 0.2, me.z);
+    this.scene.add(this.openRing);
+    this.extras.push(geometry, ringMat);
+  }
+
+  /** The opening at second `t`: one continuous shot round the table that comes to rest on the home view, and the names popping up in turn order. */
+  private openingFrame(opening: TableOpening, t: number) {
+    const fly = OPENING_FLY_SECONDS, order = OPENING_ORDER_SECONDS, total = fly + order;
+    const u = ease(MathUtils.clamp(t / total, 0, 1));
+    const angle = Math.PI / 2 - ORBIT_TURN * (1 - u);
+    const r = MathUtils.lerp(ORBIT_START.r * this.back, this.homePos.z, u), h = MathUtils.lerp(ORBIT_START.h, this.homePos.y, u);
+    this.camera.position.set(Math.cos(angle) * r, h + (t > total ? Math.sin((t - total) * 0.9) * 0.08 : 0), Math.sin(angle) * r);
+    this.look.set(0, MathUtils.lerp(TABLE_TOP + 0.3, this.lookBase.y, ease(MathUtils.clamp((t / total - 0.5) / 0.5, 0, 1))), 0);
+    this.camera.lookAt(this.look);
+    const small = this.n > 5 ? 0.72 : 1; // (a full table has many names: smaller ones, so they do not run into each other)
+    this.players.forEach((p, i) => {
+      const k = MathUtils.clamp((t - (fly + 0.3 + (i * order * 0.7) / Math.max(1, this.n))) / 0.55, 0, 1);
+      const grow = k === 0 ? 0.001 : backOut(k);
+      const near = this.seatOf.get(p.id) === 0 ? 0.5 : 1; // (your own tag is right in front of the camera: smaller)
+      this.tags[i]?.scale.set(5.4 * grow * small * near, 1.35 * grow * small * near, 1);
+      this.table.settings[this.seatOf.get(p.id) ?? 0].bowl.scale.setScalar(1 + (k > 0 && k < 1 ? 0.35 * Math.sin(Math.PI * k) : 0));
+    });
+    if (this.openRing) {
+      const ringK = MathUtils.clamp((t - (total - 0.6)) / 0.6, 0, 1);
+      (this.openRing.material as MeshBasicMaterial).opacity = ringK * (0.55 + 0.35 * Math.sin(t * 3.2));
+      this.openRing.scale.setScalar(1 + 0.08 * Math.sin(t * 3.2));
+    }
+  }
+
   /** The win sequence (or null to end it): the camera goes to the winner's bowl, the bowl swirls and turns into the finished dish. */
   setWin(win: TableWin | null) {
     if (this.dish) { this.scene.remove(this.dish.object); this.dish.dispose(); this.dish = null; }
@@ -285,7 +354,7 @@ export class MainGameScene {
   /** The open trade table (or null when there is none): the camera moves in over the middle, the two offers are laid out on their sides, with chips for the VP. */
   setTrade(trade: TableTrade | null) {
     this.tradeOn = trade !== null;
-    this.deck.visible = this.pile.visible = !trade;
+    this.deck.visible = this.pile.visible = !trade && !this.opening;
     this.tradeGroup.clear();
     if (!trade) return;
     // `left` is laid out on the left of the table and `right` on the right (the screen gives the viewer the right side when they are one of the two)
@@ -333,10 +402,11 @@ export class MainGameScene {
     if (side) this.camera.setViewOffset(w, h, w * 0.26, 0, w, h); else this.camera.clearViewOffset();
     const tanV = Math.tan(MathUtils.degToRad(this.camera.fov / 2)), tanH = tanV * aspect * (side ? 0.5 : 1);
     const portrait = aspect < 0.9;
-    const dist = Math.max(7.6 / tanH, (portrait ? 7.4 : 6.6) / tanV);
-    const elev = MathUtils.degToRad(portrait ? 60 : 50);
-    this.homePos.set(0, TABLE_TOP + Math.sin(elev) * dist, Math.cos(elev) * dist);
-    this.lookBase.set(0, TABLE_TOP, portrait ? dist * 0.1 : dist * 0.08);
+    // HOME VIEW: the same seated, over-the-shoulder shot the opening ends on (setOpening), so the picture does not jump when the first turn starts.
+    const back = Math.min(1.3, 1 + ((portrait ? 1 + (1 - aspect) * 0.9 : 1) - 1) * 0.8); // (a narrow screen sits a little further back)
+    this.back = back;
+    this.homePos.set(0, 6.9 * (0.9 + 0.1 * back), 9.6 * back);
+    this.lookBase.set(0, TABLE_TOP + 0.3 - 2.3, 0);
     // the trade view: in close over the middle of the table, where the two offers are
     const close = Math.max(6.4 / tanH, 4.2 / tanV);
     const tElev = MathUtils.degToRad(portrait ? 62 : 54);
@@ -353,6 +423,7 @@ export class MainGameScene {
     const active = this.state?.activeId;
     const target = this.lookBase.clone();
     if (active && this.seatOf.has(active)) { const s = seat(this.seatOf.get(active)!, this.n); target.x += s.x * 0.12; target.z += s.z * 0.06; }
+    if (this.opening) { this.openingFrame(this.opening, this.opening.elapsed()); this.renderer.render(this.scene, this.camera); this.project(); return; }
     if (this.win) this.winFrame(this.win, this.win.elapsed());
     if (this.tradeOn) { target.copy(this.tradeLook); }
     if (this.win) target.copy(this.winLook);

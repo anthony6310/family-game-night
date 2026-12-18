@@ -10,6 +10,7 @@ import { useLatest } from '../useLatest';
 import { useRoom } from '../../room/RoomContext';
 import { IngredientIcon } from './IngredientIcon';
 import { Leaderboard } from './Leaderboard';
+import { OpeningOverlay } from './OpeningOverlay';
 import { RecipeCard } from './RecipeCard';
 import { ShopSheet } from './ShopSheet';
 import { TradePanel } from './TradePanel';
@@ -28,6 +29,8 @@ interface Props {
   error: string | null;
   run: (action: Promise<string | null>) => Promise<void>;
   onLeave: () => void;
+  /** "Got it" in the opening's recipe step. */
+  onAck: () => Promise<string | null>;
 }
 
 const ITEM_TEXT = { extraAction: 'bought +1 action', extraPlay: 'bought an extra card play', swap: 'swapped cards with' } as const;
@@ -36,7 +39,7 @@ const describe = (e: MainGameLogEntry, who: string, other: string) =>
     : e.kind === 'draw' ? `${who} drew a card` : e.kind === 'play' ? `${who} played ${ingredientName(e.ingredient!)}` : e.kind === 'discard' ? `${who} discarded ${ingredientName(e.ingredient!)}`
     : e.kind === 'pass' ? `${who} passed` : e.kind === 'timeout' ? `${who} ran out of time` : e.kind === 'left' ? `${who} left` : `${who} won!`;
 
-export default function MainGameScreen({ room, main, selfId, serverNow, error, run, onLeave }: Props) {
+export default function MainGameScreen({ room, main, selfId, serverNow, error, run, onLeave, onAck }: Props) {
   const { mainAction, kick, returnToLobby } = useRoom();
   const container = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<MainGameScene | null>(null);
@@ -60,6 +63,11 @@ export default function MainGameScreen({ room, main, selfId, serverNow, error, r
   const orderKey = main.order.join(',');
   const trade = main.trade;
   const latest = useLatest(room);
+  const opening = room.phase === 'opening';
+  // names and colors are fixed when the opening starts (someone leaving must not change the picture)
+  const openingPlayers = useMemo(() => main.order.map((id) => ({ id, name: room.players.find((p) => p.id === id)?.name ?? '?', color: room.colors[id] ?? FALLBACK_COLOR })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []);
   const ending = room.phase === 'win' || room.phase === 'leaderboard';
   const winnerId = main.winnerId, winRecipe = winnerId && main.recipes ? main.recipes[winnerId] : null;
   const winNow = useRemainingMs(room.winEndsAt ?? 0, serverNow); // (re-draws ten times a second during the win sequence, for the banner)
@@ -135,6 +143,13 @@ export default function MainGameScreen({ room, main, selfId, serverNow, error, r
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [room.phase, winnerId]);
 
+  // The opening runs on this same scene (one camera all the way from the opening into the turns).
+  useEffect(() => {
+    if (!opening) { sceneRef.current?.setOpening(null); return; }
+    sceneRef.current?.setOpening({ elapsed: () => (serverNow() - (latest.current.openingStartsAt ?? serverNow())) / 1000, names: Object.fromEntries(openingPlayers.map((p) => [p.id, p.name])) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opening, orderKey]);
+
   // A card that is gone (played, discarded) or a turn that is over clears the selection.
   useEffect(() => { if (selected !== null && (!myTurn || !card)) setSelected(null); }, [selected, myTurn, card]);
   useEffect(() => { if (!notice) return; const id = setTimeout(() => setNotice(null), 2600); return () => clearTimeout(id); }, [notice]);
@@ -158,6 +173,7 @@ export default function MainGameScreen({ room, main, selfId, serverNow, error, r
     <div className="table-screen">
       <div className="table-canvas" ref={container} />
 
+      {opening && <OpeningOverlay room={room} main={main} selfId={selfId} serverNow={serverNow} players={openingPlayers} onAck={onAck} onLeave={onLeave} />}
       {ending && winnerId && winRecipe && (
         <header className="win-banner">
           {winT < WIN_DISH_AT
@@ -168,7 +184,7 @@ export default function MainGameScreen({ room, main, selfId, serverNow, error, r
       {ending && <button className="chip win-menu" onClick={() => setPanel('menu')}>Menu</button>}
       {room.phase === 'leaderboard' && <Leaderboard room={room} main={main} selfId={selfId} error={error} run={run} />}
 
-      {!ending && <>
+      {!ending && !opening && <>
       <div className="table-plates">
         {main.order.map((id) => {
           const p = names.get(id), view = main.players[id];

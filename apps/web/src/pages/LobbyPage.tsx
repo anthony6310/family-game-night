@@ -36,8 +36,6 @@ const loadPenguinScreen = () => import('../components/PenguinScreen');
 const PenguinScreen = lazy(loadPenguinScreen);
 const loadSantaScreen = () => import('../components/SantaSackScreen');
 const SantaSackScreen = lazy(loadSantaScreen);
-const loadOpeningScreen = () => import('../components/mainGame/OpeningScreen'); // the main game's 3D opening
-const OpeningScreen = lazy(loadOpeningScreen);
 const loadMainGameScreen = () => import('../components/mainGame/MainGameScreen'); // the main game's 3D table
 const MainGameScreen = lazy(loadMainGameScreen);
 const loadFishingScreen = () => import('../components/FishingScreen');
@@ -82,9 +80,9 @@ export function LobbyPage() {
   // The loading page does not just disappear when the round begins: it fades away over the game at the round's reveal moment (see StartingScreen). This is the round whose page has finished fading.
   const [curtainGone, setCurtainGone] = useState<number | null>(null);
 
-  // The main game's opening is 3D too: start downloading it while the lobby counts down, so it is there when the match begins.
+  // The main game's table (and its opening) is 3D: start downloading it while the lobby counts down, so it is there when the match begins.
   const lobbyCountdown = liveRoom?.mode === 'main' && liveRoom.phase === 'countdown' && !liveRoom.main;
-  useEffect(() => { if (lobbyCountdown) { void loadOpeningScreen(); void loadMainGameScreen(); } }, [lobbyCountdown]);
+  useEffect(() => { if (lobbyCountdown) void loadMainGameScreen(); }, [lobbyCountdown]);
 
   // As soon as the host picks a game, start downloading its code so the round can begin instantly.
   const pickedGame = room?.settings.gameId;
@@ -200,13 +198,9 @@ export function LobbyPage() {
     return <>{screen}{curtainUp && <StartingScreen key="curtain" title={getGame(room.settings.gameId)?.name ?? ''} image={room.settings.gameId ? GAME_IMAGES[room.settings.gameId] : undefined}
       revealAt={room.phase === 'playing' ? room.revealAt : null} serverNow={serverNow} onGone={() => setCurtainGone(roundId)} />}</>; // every game stages the shared winner moment inside its own screen (see GAME_RULES.md #2)
   }
-  // The main game's opening: the 3D kitchen, the turn order and the player's private recipe.
-  if (room.main && room.phase === 'opening') {
-    return <Suspense fallback={<p className="center">Getting the kitchen ready…</p>}><OpeningScreen room={room} main={room.main} selfId={selfId} serverNow={serverNow} onAck={ackRecipe} onLeave={leave} /></Suspense>;
-  }
   // The main game: the 3D table for the turns, then the win sequence and the leaderboard on the same table.
-  if (room.main && (room.phase === 'turns' || room.phase === 'win' || room.phase === 'leaderboard')) {
-    return <Suspense fallback={<p className="center">Setting the table…</p>}><MainGameScreen room={room} main={room.main} selfId={selfId} serverNow={serverNow} error={error} run={run} onLeave={leave} /></Suspense>;
+  if (room.main && (room.phase === 'opening' || room.phase === 'turns' || room.phase === 'win' || room.phase === 'leaderboard')) {
+    return <Suspense fallback={<p className="center">Setting the table…</p>}><MainGameScreen room={room} main={room.main} selfId={selfId} serverNow={serverNow} error={error} run={run} onLeave={leave} onAck={ackRecipe} /></Suspense>;
   }
   // The main game's mini-game, before it starts: the pre-game step and its countdown (a countdown with a match running is always a mini-game's; the lobby's has no match yet).
   if (room.main?.roundComplete && (room.phase === 'briefing' || room.phase === 'countdown')) {

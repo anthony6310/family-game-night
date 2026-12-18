@@ -1,23 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   MAIN_GAME_TITLE, OPENING_FLY_SECONDS, OPENING_ORDER_SECONDS, RECIPE_MESSAGE, getRecipe, type MainGameView, type RoomState,
 } from '@fgn/shared';
 import { Avatar } from '../Avatar';
-import { FALLBACK_COLOR } from '../playerColors';
-import { useLatest } from '../useLatest';
 import { RecipeCard } from './RecipeCard';
-import { OpeningScene, type OpeningPlayer } from './OpeningScene';
 
 /**
- * THE OPENING of the main game, on the phone (loaded on demand: three.js is big). The 3D kitchen (OpeningScene) fills the screen and the words go over it, all timed from the server's clock
- * (`room.openingStartsAt`): the title during the fly-through, then the turn order as each place is named, then (from `room.openingRecipeAt`) the player's own secret recipe with "Got it".
- * When everyone has pressed it, or the safety limit runs out, the server starts the first turn and this screen goes away.
+ * THE WORDS OF THE OPENING (the 3D part is the table scene itself, see MainGameScene.setOpening: one scene and one camera from the opening into the turns, so nothing cuts): the title during
+ * the circling, then the turn order as each place is named, then (from `room.openingRecipeAt`) the player's own secret recipe with "Got it". All timed from the server's clock.
  */
 interface Props {
   room: RoomState;
   main: MainGameView;
   selfId: string | null;
   serverNow: () => number;
+  players: { id: string; name: string; color: string }[];
   /** "Got it": tell the server this player has seen their recipe. Resolves with an error message, or null. */
   onAck: () => Promise<string | null>;
   onLeave: () => void;
@@ -31,27 +28,9 @@ function useServerTick(serverNow: () => number): number {
 }
 const fade = (t: number, from: number, to: number, span = 0.5) => Math.min(1, Math.max(0, Math.min((t - from) / span, (to - t) / span)));
 
-export default function OpeningScreen({ room, main, selfId, serverNow, onAck, onLeave }: Props) {
-  const container = useRef<HTMLDivElement>(null);
-  const latest = useLatest(room);
+export function OpeningOverlay({ room, main, selfId, serverNow, players, onAck, onLeave }: Props) {
   const now = useServerTick(serverNow);
   const [error, setError] = useState<string | null>(null);
-
-  // Names and colors are fixed when the opening starts (someone leaving must not change the picture).
-  const players = useMemo<OpeningPlayer[]>(
-    () => main.order.map((id) => ({ id, name: room.players.find((p) => p.id === id)?.name ?? '?', color: room.colors[id] ?? FALLBACK_COLOR })),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
-
-  useEffect(() => {
-    if (!container.current) return;
-    const scene = new OpeningScene(container.current, players, selfId);
-    scene.elapsed = () => (serverNow() - (latest.current.openingStartsAt ?? serverNow())) / 1000;
-    return () => scene.dispose();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   const startsAt = room.openingStartsAt ?? now;
   const t = (now - startsAt) / 1000;
   const recipeStep = room.openingRecipeAt !== null && now >= room.openingRecipeAt;
@@ -61,8 +40,7 @@ export default function OpeningScreen({ room, main, selfId, serverNow, onAck, on
   const orderEnd = OPENING_FLY_SECONDS + OPENING_ORDER_SECONDS;
 
   return (
-    <div className="opening">
-      <div className="opening-canvas" ref={container} />
+    <div className="opening opening-overlay">
       <button className="link opening-leave" onClick={onLeave}>Leave the room</button>
 
       {t < 0 && <p className="opening-center opening-small">Getting the kitchen ready…</p>}

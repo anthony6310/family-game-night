@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, Color, ConeGeometry, CylinderGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PointLight, RingGeometry, Scene, SphereGeometry, Sprite, Vector3, WebGLRenderer, DoubleSide,
+  BoxGeometry, CanvasTexture, Color, PlaneGeometry, ConeGeometry, CylinderGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PointLight, RingGeometry, Scene, SphereGeometry, Sprite, Vector3, WebGLRenderer, DoubleSide,
 } from 'three';
 import { OPENING_FLY_SECONDS, OPENING_ORDER_SECONDS, WIN_DISH_AT, WIN_SECONDS, WIN_SWIRL_AT, type IngredientId, type MainGameLogEntry, type RecipeId } from '@fgn/shared';
 import { createNameTag, disposeNameTag } from '../labelTexture';
@@ -7,6 +7,7 @@ import { KitchenRoom } from '../kitchen/KitchenRoom';
 import { RoundTable, TABLE_TOP, seat } from '../kitchen/RoundTable';
 import { IngredientFactory } from './IngredientMesh';
 import { buildDish, type Dish } from './DishMesh';
+import { CARD_BACK_SVG, cardFaceSvg, svgTexture } from './cardArt';
 
 /**
  * THE TABLE of the main game, in 3D: the kitchen and round table of the opening, one bowl per player holding the ingredients they have played, the deck and the discard pile in the middle, and a
@@ -62,8 +63,14 @@ export class MainGameScene {
   private pileTop: { id: IngredientId | null; item: Item | null } = { id: null, item: null };
   private flights: Flight[] = [];
   private flightGeometry = new BoxGeometry(0.9, 0.04, 1.25);
-  private flightMaterial = new MeshStandardMaterial({ color: '#d4453f', roughness: 0.6 });
-  private extras: { dispose(): void }[] = [this.flightGeometry, this.flightMaterial];
+  private backTexture = svgTexture(CARD_BACK_SVG);
+  private faceTextures = new Map<IngredientId, CanvasTexture>();
+  private faceGeometry = new PlaneGeometry(1.0, 1.4).rotateX(-Math.PI / 2);
+  private edgeMaterial = new MeshStandardMaterial({ color: '#f8f1de', roughness: 0.7 });
+  private backMaterial = new MeshStandardMaterial({ map: this.backTexture, roughness: 0.6 });
+  /** A card seen from the side is cream; its two faces show the back (the top face of a box is material 2, the bottom 3). */
+  private flightMaterial = [this.edgeMaterial, this.edgeMaterial, this.backMaterial, this.backMaterial, this.edgeMaterial, this.edgeMaterial];
+  private extras: { dispose(): void }[] = [this.flightGeometry, this.backTexture, this.faceGeometry, this.edgeMaterial, this.backMaterial];
   private state: TableState | null = null;
   private seenSeq = -1;
   private look = new Vector3(0, TABLE_TOP, 0);
@@ -141,12 +148,11 @@ export class MainGameScene {
     this.extras.push(sparkGeometry, sparkMaterial);
     for (let i = 0; i < 24; i++) { const m = new Mesh(sparkGeometry, sparkMaterial.clone()); m.visible = false; this.sparkles.push(m); this.scene.add(m); this.extras.push(m.material as MeshBasicMaterial); }
 
-    // the deck (face down, red) and the discard pile (face up) in the middle of the table
-    const redMat = new MeshStandardMaterial({ color: '#d4453f', roughness: 0.6 }), creamMat = new MeshStandardMaterial({ color: '#f8f1de', roughness: 0.7 });
+    // the deck (face down, showing the card back) and the discard pile (its top card face up) in the middle of the table
     const cardGeometry = new BoxGeometry(1.0, 1, 1.4);
-    this.extras.push(redMat, creamMat, cardGeometry);
-    this.deckCards = new Mesh(cardGeometry, redMat);
-    this.pileCards = new Mesh(cardGeometry, creamMat);
+    this.extras.push(cardGeometry);
+    this.deckCards = new Mesh(cardGeometry, this.flightMaterial);
+    this.pileCards = new Mesh(cardGeometry, this.edgeMaterial);
     this.deck.position.set(-DECK_X, TABLE_TOP, 0);
     this.pile.position.set(DECK_X, TABLE_TOP, 0);
     this.pile.rotation.y = 0.12;
@@ -212,14 +218,16 @@ export class MainGameScene {
     this.pileCards.position.y = this.pileCards.scale.y / 2;
     const top = next.discard.length ? next.discard[next.discard.length - 1] : null;
     if (top !== this.pileTop.id || (first && top)) {
-      if (this.pileTop.item) this.scene.remove(this.pileTop.item.mesh);
+      if (this.pileTop.item) { this.scene.remove(this.pileTop.item.mesh); this.pileTop.item.mesh.traverse((o) => { if (o instanceof Mesh) (o.material as MeshStandardMaterial).dispose(); }); }
       this.pileTop = { id: top, item: null };
       if (top) {
-        const mesh = this.factory.make(top);
-        mesh.scale.setScalar(0.5);
-        mesh.rotation.y = 0.5;
+        let face = this.faceTextures.get(top);
+        if (!face) { face = svgTexture(cardFaceSvg(top)); this.faceTextures.set(top, face); }
+        const mesh = new Group();
+        mesh.add(new Mesh(this.faceGeometry, new MeshStandardMaterial({ map: face, roughness: 0.6 })));
+        mesh.rotation.y = 0.12;
         this.scene.add(mesh);
-        const y = TABLE_TOP + this.pileCards.scale.y;
+        const y = TABLE_TOP + this.pileCards.scale.y + 0.01;
         this.pileTop.item = { mesh, at: first ? -10 : now(), x: DECK_X, y, z: 0, from: 2.6 };
       }
     }
@@ -494,6 +502,7 @@ export class MainGameScene {
     this.table.dispose();
     this.kitchen.dispose();
     this.factory.dispose();
+    for (const t of this.faceTextures.values()) t.dispose();
     for (const d of this.extras) d.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();

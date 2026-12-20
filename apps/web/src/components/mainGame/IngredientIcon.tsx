@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import type { IngredientId } from '@fgn/shared';
 
 /**
@@ -24,10 +24,24 @@ const ART: Record<IngredientId, ReactNode> = {
   lemon: <><ellipse cx="32" cy="34" rx="22" ry="15" transform="rotate(-20 32 34)" fill="#ffe14a" stroke="#d1a914" strokeWidth="2" /><circle cx="12" cy="42" r="3" fill="#ffe14a" stroke="#d1a914" strokeWidth="1.5" /><circle cx="52" cy="26" r="3" fill="#ffe14a" stroke="#d1a914" strokeWidth="1.5" /><path d="M44 14 C52 8 58 12 56 18 C50 18 46 18 44 14 Z" fill="#58b34a" stroke="#2f6f27" strokeWidth="1.5" /></>,
 };
 
+/** Every picture is drawn as a "sticker": a white border round it, a soft shadow, and a small tilt. (The border is a filter, so it follows the shape of each ingredient.) */
 export function IngredientIcon({ id, size = 48, dim = false }: { id: IngredientId; size?: number; dim?: boolean }) {
+  const key = `sticker${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   return (
     <svg className="ingredient-icon" viewBox="0 0 64 64" width={size} height={size} aria-hidden="true" style={dim ? { filter: 'grayscale(1)', opacity: 0.35 } : undefined}>
-      {ART[id]}
+      <defs>
+        <filter id={key} x="-25%" y="-25%" width="150%" height="150%">
+          <feMorphology in="SourceAlpha" operator="dilate" radius="2.4" result="d" />
+          <feFlood floodColor="#ffffff" />
+          <feComposite in2="d" operator="in" result="w" />
+          <feGaussianBlur in="d" stdDeviation="1.4" result="b" />
+          <feOffset in="b" dx="1" dy="2" result="o" />
+          <feFlood floodColor="#000000" floodOpacity="0.35" />
+          <feComposite in2="o" operator="in" result="sh" />
+          <feMerge><feMergeNode in="sh" /><feMergeNode in="w" /><feMergeNode in="SourceGraphic" /></feMerge>
+        </filter>
+      </defs>
+      <g filter={`url(#${key})`} transform="rotate(-7 32 32) translate(4 4) scale(0.875)">{ART[id]}</g>
     </svg>
   );
 }

@@ -104,11 +104,10 @@ export function CardHand({ hand, needed, canPlay, canDiscard, onPlay, onDiscard,
             <button key={c.id} className={`play-card${isFocus ? ' focus' : ''}${need ? ' need' : ''}${dragging ? ' dragging' : ''}${leaving?.id === c.id ? ' leaving' : ''}`}
               style={{ transform, zIndex: 10 - Math.abs(o), opacity: Math.abs(o) > 2 ? 0 : leaving?.id === c.id ? 0 : 1, pointerEvents: Math.abs(o) > 2 ? 'none' : 'auto' }}
               onPointerDown={(e) => down(e, c.id)} aria-label={`${ingredientName(c.ingredient)}${need ? ', in your recipe' : ''}`}>
-              <span className="pc-corner">{ingredientName(c.ingredient)}</span>
+              <span className="pc-frame" />
               <IngredientIcon id={c.ingredient} size={66} />
               <span className="pc-name">{ingredientName(c.ingredient)}</span>
               {need && <span className="pc-need">In your recipe</span>}
-              <span className="pc-corner pc-corner-b">{ingredientName(c.ingredient)}</span>
             </button>
           );
         })}

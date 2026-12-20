@@ -471,7 +471,7 @@ function makeNameTexture(name: string, color: string): Texture {
     ctx.font = `bold ${size}px system-ui, sans-serif`;
   }
   ctx.lineWidth = 10;
-  ctx.strokeStyle = 'rgba(26, 26, 46, 0.9)';
+  ctx.strokeStyle = 'rgba(18, 40, 58, 0.9)';
   ctx.strokeText(name, 256, 66);
   ctx.fillStyle = '#ffffff';
   ctx.fillText(name, 256, 66);

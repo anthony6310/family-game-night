@@ -99,7 +99,7 @@ export class MainGameScene {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.domElement.style.cssText = 'display:block;width:100%;height:100%';
     container.appendChild(this.renderer.domElement);
-    this.scene.background = new Color('#2a1d2e');
+    this.scene.background = new Color('#0f2230');
     this.scene.add(this.kitchen.object);
 
     // Seat j is where the j-th player counting from the viewer sits; place 0 is the front.

@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useRoom } from './room/RoomContext';
 import { RequirePlayer } from './auth/guards';
-import { DevStatus } from './components/DevStatus';
 import { SoundButton } from './components/SoundButton';
 import { GuestPage } from './pages/GuestPage';
 import { LandingPage } from './pages/LandingPage';
@@ -25,7 +24,6 @@ export function App() {
         <Route path="*" element={<LandingPage />} />
       </Routes>
       <SoundButton />
-      <DevStatus />
     </>
   );
 }

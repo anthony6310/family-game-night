@@ -7,7 +7,7 @@ import {
   COUNTDOWN_SECONDS, FINISH_SECONDS, RANDOM_GAME, ROULETTE_SECONDS, GAME_INTRO_COUNT_SECONDS, GAME_INTRO_HOLD_SECONDS, ACTIVE_GAMES, GAMES, MAX_PLAYERS, RESULTS_SECONDS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH,
   FLAKE_SECONDS, FROG_SECONDS, GOAT_SECONDS, PIRATE_SECONDS, SHELTER_SECONDS, PENGUIN_SECONDS, SANTA_SECONDS, SNOWBALL_SECONDS, REVEAL_LEAD_MS, STARTING_MAX_MS, STARTING_MS, TAP_RACE_SECONDS, TUG_SECONDS, getGame,
   DEFAULT_ROOM_NAME, MAX_ROOMS, ROOM_NAME_MAX, ROOM_PASSWORD_MAX, type RoomListing,
-  BRIEFING_SECONDS, MIN_MAIN_PLAYERS, WIN_SECONDS, OPENING_FLY_SECONDS, OPENING_LEAD_SECONDS, OPENING_ORDER_SECONDS, OPENING_RECIPE_MAX_SECONDS, freeForAllVp, teamVp, type MainGameAction, type RoomMode, type GameAction, type GameId, type GameView, type Player, type RoomError, type RoomPhase, type RoomSettings, type RoomState,
+  BRIEFING_SECONDS, MIN_MAIN_PLAYERS, WIN_SECONDS, OPENING_FLY_SECONDS, OPENING_LEAD_SECONDS, OPENING_ORDER_SECONDS, OPENING_RECIPE_MAX_SECONDS, ADVANTAGE_SECONDS, ADVANTAGE_USE_SECONDS, isStoredAdvantage, pickAdvantage, type AdvantageId, type MainGameAction, type RoomMode, type GameAction, type GameId, type GameView, type Player, type RoomError, type RoomPhase, type RoomSettings, type RoomState,
   type RoundResult, TEAM_IDS, TEAM_NAMES, isTeamId, type TeamId,
 } from '@fgn/shared';
 import { createAdoptionDay } from './games/adoptionDay';
@@ -24,7 +24,7 @@ import { createTapRace } from './games/tapRace';
 import { createTugOfWar } from './games/tugOfWar';
 import type { GameEngine } from './games/types';
 import {
-  activePlayer, addVp, applyAction, createMainGame, expireTurn, removePlayer as removeFromMatch, restartTurnTimer, skipTurn, startNextRound, viewFor, type MainGameState,
+  activePlayer, applyAction, createMainGame, expireTurn, feasibleAdvantages, grantAdvantage, setPending, skipPending, removePlayer as removeFromMatch, restartTurnTimer, skipTurn, startNextRound, viewFor, type MainGameState,
 } from './mainGame/engine';
 
 /** What the server holds about a room's state: the room state phones get, plus the main game's whole state (hands and recipes of everyone), which `personalize` cuts down per player before anything is sent. */
@@ -39,6 +39,7 @@ interface Room {
   openingAcked: Set<string>; // who pressed "Got it"
   winStartsAt: number | null; // the win sequence of the main game: when it started and when the leaderboard takes over
   winEndsAt: number | null;
+  advantage: { kind: AdvantageId; winnerIds: string[]; stage: 'roulette' | 'use'; startsAt: number; endsAt: number } | null; // after a mini-game: the roulette that shows the winners' advantage, then (an instant one) the winner performing it
   briefingEndsAt: number | null; // when the pre-game step before a mini-game ends (everyone is then readied by itself)
   code: string;
   hostId: string;
@@ -123,11 +124,13 @@ export class RoomManager {
   private miniGames: boolean; // main game: does a mini-game run after every round? (false only in tests of the turns themselves)
   private briefingMs: number; // how long the pre-game step lasts before everyone is readied by itself
   private openingRecipeAfterMs: number | undefined; // tests: when the recipe step starts, from the start of the opening (default: at once)
+  private advantageMs: number; // how long the advantage roulette lasts (0 in tests that shorten the countdown, unless they ask: the advantage is still given)
   private winMs: number; // how long the win sequence lasts before the leaderboard (tests shorten it)
   private openingMs: number; // how long the opening sequence before the first turn lasts (0 in tests that shorten the countdown, unless they ask)
 
   /** Durations are injectable so tests can run fast. */
-  constructor(options: { countdownMs?: number; roundMs?: number; snowballMs?: number; resultsMs?: number; finishMs?: number; startingMs?: number; startingMaxMs?: number; introMs?: number; rouletteMs?: number; forceRandom?: GameId | null; arcade?: boolean; openingMs?: number; miniGames?: boolean; briefingMs?: number; openingRecipeAfterMs?: number; winMs?: number } = {}) {
+  constructor(options: { countdownMs?: number; roundMs?: number; snowballMs?: number; resultsMs?: number; finishMs?: number; startingMs?: number; startingMaxMs?: number; introMs?: number; rouletteMs?: number; forceRandom?: GameId | null; arcade?: boolean; openingMs?: number; miniGames?: boolean; briefingMs?: number; openingRecipeAfterMs?: number; winMs?: number; advantageMs?: number } = {}) {
+    this.advantageMs = options.advantageMs ?? (options.countdownMs !== undefined ? 0 : ADVANTAGE_SECONDS * 1000);
     this.winMs = options.winMs ?? (options.countdownMs !== undefined ? 0 : WIN_SECONDS * 1000); // (0: no win sequence, in tests that shorten the countdown, unless they ask)
     this.openingRecipeAfterMs = options.openingRecipeAfterMs;
     this.miniGames = options.miniGames ?? true;
@@ -206,6 +209,7 @@ export class RoomManager {
       openingAcked: new Set(),
       winStartsAt: null,
       winEndsAt: null,
+      advantage: null,
       briefingEndsAt: null,
       mode: this.arcade ? 'arcade' : 'main',
     };
@@ -825,10 +829,12 @@ export class RoomManager {
   mainAction(playerId: string, action: MainGameAction): Result {
     const room = this.roomFor(playerId);
     if (!room) return fail('NOT_IN_ROOM');
-    if (room.phase !== 'turns' || !room.main) return fail('WRONG_PHASE');
+    const performing = room.phase === 'advantage' && room.advantage?.stage === 'use'; // (the winner performs an instant advantage between the mini-game and the turns)
+    if (!room.main || (room.phase !== 'turns' && !performing)) return fail('WRONG_PHASE');
     const result = applyAction(room.main, playerId, action, Date.now());
     if (result.error) return fail(result.error);
     room.main = result.state;
+    if (performing) { if (!room.main.pending) this.endAdvantage(room); return ok(room); } // (done: the turns start, beginning with the winner)
     this.afterMainChange(room);
     return ok(room);
   }
@@ -930,10 +936,65 @@ export class RoomManager {
     return toState(room);
   }
 
+  /**
+   * The results of a mini-game are done. Its winner (every member of the winning team) gets an advantage, picked at random from the ones that can be done right now (only a stored kind after a team game),
+   * and a roulette shows it to everyone (phase 'advantage'). A stored one (extra draw / discard) is in the winner's pool at once; an instant one is performed by the winner when the roulette is over
+   * (stage 'use'). Then the next round of turns starts WITH THE WINNER (`endAdvantage`). A draw gives nothing and the round just carries on.
+   */
+  private afterMiniGame(room: Room) {
+    const result = room.result;
+    const team = Boolean(result?.team);
+    const winners = (team ? (result!.team!.winner ? result!.team!.members[result!.team!.winner] : []) : result?.winnerId ? [result.winnerId] : []).filter((id) => room.main!.order.includes(id));
+    if (winners.length === 0) { this.skipMiniGame(room); return; }
+    const kind = pickAdvantage(Math.random, team, feasibleAdvantages(room.main!, winners[0]));
+    room.main = grantAdvantage(room.main!, winners, kind);
+    const startsAt = Date.now();
+    room.advantage = { kind, winnerIds: winners, stage: 'roulette', startsAt, endsAt: startsAt + this.advantageMs };
+    if (this.advantageMs <= 0) { this.endAdvantage(room); return; } // (tests that shorten the countdown: the stored advantage is in the pool, an instant one is not performed)
+    room.phase = 'advantage';
+    room.game = null;
+    room.resultsEndsAt = null;
+  }
+
+  /** The roulette is over: an instant advantage is now the winner's to perform (a stealRandom just happens); anything else, or a winner who is not there, goes straight to the turns. */
+  private finishAdvantageStage(room: Room) {
+    const adv = room.advantage!;
+    const winner = adv.winnerIds[0];
+    if (!isStoredAdvantage(adv.kind) && room.main!.order.includes(winner) && !room.offline.has(winner)) {
+      room.main = setPending(room.main!, winner, adv.kind);
+      if (adv.kind === 'stealRandom') room.main = applyAction(room.main, winner, { type: 'useAdvantage', advantage: 'stealRandom' }, Date.now()).state;
+      if (room.main.pending) {
+        const now = Date.now();
+        room.phase = 'advantage';
+        room.game = null;
+        room.resultsEndsAt = null;
+        room.advantage = { ...adv, stage: 'use', startsAt: now, endsAt: now + ADVANTAGE_USE_SECONDS * 1000 };
+        return;
+      }
+    }
+    this.endAdvantage(room);
+  }
+
+  /** The advantage step is over (performed, forfeited or nothing to do): the next round of turns, starting with the winner. */
+  private endAdvantage(room: Room) {
+    const first = room.main!.order.find((id) => room.advantage?.winnerIds.includes(id)); // (the winner; of a winning team the one who comes first in the cycle)
+    room.main = skipPending(room.main!);
+    room.advantage = null;
+    this.skipMiniGame(room, first);
+  }
+
+  /** A timer of the advantage step fired (the roulette ended, or the winner took too long to perform it). Same stale-timer guard as the other steps. */
+  finishAdvantage(code: string, expectedEndsAt: number): ServerRoomState | null {
+    const room = this.rooms.get(code);
+    if (!room || room.phase !== 'advantage' || room.advantage?.endsAt !== expectedEndsAt || !room.main) return null;
+    if (room.advantage.stage === 'roulette') this.finishAdvantageStage(room); else this.endAdvantage(room);
+    return toState(room);
+  }
+
   /** The mini-game is over (or was called off): the match carries on with the next round of turns, in the same order. */
-  private skipMiniGame(room: Room) {
+  private skipMiniGame(room: Room, firstId?: string) {
     this.toLobby(room, true);
-    room.main = startNextRound(room.main!, Date.now());
+    room.main = startNextRound(room.main!, Date.now(), firstId);
     this.settleTurns(room);
   }
 
@@ -983,11 +1044,9 @@ export class RoomManager {
     if (this.isTeamGame(room)) return this.endTeamRound(room, scores);
     const winnerId = engine.getWinner(state);
     room.roundsPlayed++; // every round counts, draws included (nobody is forced to replay: the players can just pick the game again)
-    const vp = room.main ? freeForAllVp(scores, winnerId) : undefined; // (the main game pays victory points by place; the arcade flow gives the winner one point)
-    if (vp) room.main = addVp(room.main!, vp);
-    else if (winnerId) room.wins[winnerId] = (room.wins[winnerId] ?? 0) + 1;
+    if (winnerId) room.wins[winnerId] = (room.wins[winnerId] ?? 0) + 1; // (the tally of won games; in the main game it is only shown at the end, and the winner also gets an advantage after the results)
     const winner = winnerId ? (room.players.get(winnerId) ?? null) : null;
-    room.result = { winnerId, winner, scores, team: null, ...(vp ? { vp } : {}) };
+    room.result = { winnerId, winner, scores, team: null };
     // The result is decided NOW, but players first get the short winner sequence over the frozen game
     // (input is ignored in this phase). `game` stays so phones can keep drawing the final moment; the summary comes next.
     room.phase = 'finish';
@@ -1012,10 +1071,8 @@ export class RoomManager {
     const winnerTeam: TeamId | null = totals.yellow > totals.purple ? 'yellow' : totals.purple > totals.yellow ? 'purple' : null;
     room.roundsPlayed++;
     const winners = winnerTeam ? members[winnerTeam] : [];
-    const vp = room.main ? teamVp(winners) : undefined;
-    if (vp) room.main = addVp(room.main!, vp);
-    else for (const id of winners) room.wins[id] = (room.wins[id] ?? 0) + 1;
-    room.result = { winnerId: null, winner: null, scores, team: { winner: winnerTeam, totals, members, names: { ...(getGame(room.settings.gameId)?.teamNames ?? TEAM_NAMES) } }, ...(vp ? { vp } : {}) };
+    for (const id of winners) room.wins[id] = (room.wins[id] ?? 0) + 1;
+    room.result = { winnerId: null, winner: null, scores, team: { winner: winnerTeam, totals, members, names: { ...(getGame(room.settings.gameId)?.teamNames ?? TEAM_NAMES) } } };
     room.phase = 'finish';
     room.finishEndsAt = Date.now() + this.finishMsFor(room);
     room.resultsEndsAt = null;
@@ -1025,7 +1082,7 @@ export class RoomManager {
 
   /** Leaves the results screen: back to the lobby for the next round. The session carries on until the host ends it. */
   private advanceAfterResults(room: Room): Outcome {
-    if (room.main) this.skipMiniGame(room); // (the results are done: the points were paid when the round ended)
+    if (room.main) this.afterMiniGame(room); // (the results are done: the winners get their advantage, then the next round of turns)
     else this.toLobby(room);
     return { room: toState(room) };
   }
@@ -1063,6 +1120,7 @@ export class RoomManager {
     room.openingRecipeAt = null;
     room.openingAcked.clear();
     room.winStartsAt = null;
+    room.advantage = null;
     room.winEndsAt = null;
     room.briefingEndsAt = null;
     if (room.loneRound) { // the one-against-all sides were for that round only: shuffle everyone onto balanced random teams again for the next team game
@@ -1216,7 +1274,8 @@ function toState(room: Room): ServerRoomState {
     readyIds: [...room.ready],
     phase: room.phase,
     countdownEndsAt: room.countdownEndsAt,
-    scores: room.main ? { ...room.main.vp } : { ...room.wins },
+    scores: { ...room.wins },
+    advantage: room.advantage,
     game: room.game ? room.game.engine.view(room.game.state) : null,
     result: room.result,
     roundsPlayed: room.roundsPlayed,

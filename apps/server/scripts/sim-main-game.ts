@@ -20,7 +20,7 @@ const MATCHES = Number(arg('matches', '300'));
 const PLAYERS = arg('players', '2,3,4,5,6,7,8').split(',').map(Number);
 const VARIANT = arg('variant', 'discard') as 'discard' | 'trade';
 const D = defaultRules();
-const RULES: Partial<MainGameRules> = { actionPoints: Number(arg('ap', String(D.actionPoints))), handLimit: Number(arg('hand-limit', String(D.handLimit))), startHand: Number(arg('start-hand', String(D.startHand))), extraCopies: Number(arg('extra-copies', String(D.extraCopies))) };
+const RULES: Partial<MainGameRules> = { handLimit: Number(arg('hand-limit', String(D.handLimit))), startHand: Number(arg('start-hand', String(D.startHand))), extraCopies: Number(arg('extra-copies', String(D.extraCopies))) };
 const HOLD = Number(arg('hold', String(RULES.handLimit)));
 const SEED = Number(arg('seed', '1'));
 const MAX_ROUNDS = Number(arg('max-rounds', '400'));
@@ -31,9 +31,8 @@ const needed = (s: MainGameState, id: string): Set<IngredientId> => {
   return new Set(getRecipe(s.recipes[id]).ingredients.filter((i) => !have.has(i)));
 };
 
-/** The optimistic trade stand-in: swap a useless card of mine for a card I need that its holder does not need. Costs 1 action point. */
+/** The optimistic trade stand-in: swap a useless card of mine for a card I need that its holder does not need. Free (a trade costs nothing now). */
 function tryTrade(s: MainGameState, me: string): MainGameState | null {
-  if (s.ap < 1) return null;
   const mine = needed(s, me);
   const useless = s.hands[me].findIndex((c) => !mine.has(c.ingredient) || s.hands[me].filter((x) => x.ingredient === c.ingredient).length > 1);
   if (useless === -1) return null;
@@ -44,33 +43,23 @@ function tryTrade(s: MainGameState, me: string): MainGameState | null {
     if (want === -1) continue;
     const c = structuredClone(s);
     [c.hands[me][useless], c.hands[other][want]] = [c.hands[other][want], c.hands[me][useless]];
-    c.ap--;
     return c;
   }
   return null;
 }
 
-/** One bot turn: spend the action points, then end the turn. */
+/** One bot turn: play a card the recipe needs, throw away a useless one, draw, (with the trade variant: trade first), then end the turn. Each is once per turn, as in the real rules. */
 function botTurn(state: MainGameState, me: string, rng: Rng): MainGameState {
   let s = state;
-  let guard = 0;
-  while (activePlayer(s) === me && s.ap > 0 && guard++ < 50) {
-    const need = needed(s, me);
-    const hand = s.hands[me];
-    const useful = hand.find((c) => need.has(c.ingredient));
-    let r;
-    if (useful) r = applyAction(s, me, { type: 'play', cardId: useful.id }, NOW, rng);
-    else if (VARIANT === 'trade' && (r = tryTrade(s, me))) { s = r as unknown as MainGameState; continue; }
-    else if (hand.length < HOLD && hand.length < s.rules.handLimit && canDraw(s)) r = applyAction(s, me, { type: 'draw' }, NOW, rng);
-    else if (hand.length > 0) {
-      // get rid of a useless card: one we do not need, or a spare copy of one we already hold
-      const useless = hand.find((c) => !need.has(c.ingredient)) ?? hand[0];
-      r = applyAction(s, me, { type: 'discard', cardId: useless.id }, NOW, rng);
-    } else break;
-    if (r.error) break;
-    s = r.state;
-  }
+  if (VARIANT === 'trade') { const t = tryTrade(s, me); if (t) s = t; }
+  const need = needed(s, me);
+  const useful = s.hands[me].find((c) => need.has(c.ingredient));
+  if (useful) { const r = applyAction(s, me, { type: 'play', cardId: useful.id }, NOW, rng); if (!r.error) s = r.state; }
   if (s.winnerId !== null) return s;
+  const keep = needed(s, me);
+  const useless = s.hands[me].find((c) => !keep.has(c.ingredient));
+  if (useless && s.hands[me].length >= 2) { const r = applyAction(s, me, { type: 'discard', cardId: useless.id }, NOW, rng); if (!r.error) s = r.state; }
+  if (s.hands[me].length < HOLD && s.hands[me].length < s.rules.handLimit && canDraw(s)) { const r = applyAction(s, me, { type: 'draw' }, NOW, rng); if (!r.error) s = r.state; }
   return applyAction(s, me, { type: 'endTurn' }, NOW, rng).state;
 }
 
@@ -92,7 +81,7 @@ function playMatch(n: number, seed: number): Outcome {
 }
 
 const pct = (xs: number[], p: number) => { const a = [...xs].sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.floor(a.length * p))]; };
-console.log(`variant=${VARIANT}  action points/turn=${RULES.actionPoints}  hand limit=${RULES.handLimit}  start hand=${RULES.startHand}  extra copies=${RULES.extraCopies}  bot holds up to ${HOLD}  matches per size=${MATCHES}  (round cap ${MAX_ROUNDS})`);
+console.log(`variant=${VARIANT}  once-a-turn draw, play and discard  hand limit=${RULES.handLimit}  start hand=${RULES.startHand}  extra copies=${RULES.extraCopies}  bot holds up to ${HOLD}  matches per size=${MATCHES}  (round cap ${MAX_ROUNDS})`);
 console.log('players | rounds: median  p90  max | turns each (median) | reshuffled in | stalled | avg matched by losers | first-seat wins');
 for (const n of PLAYERS) {
   if (n < 2 || n > MAX_PLAYERS) continue;

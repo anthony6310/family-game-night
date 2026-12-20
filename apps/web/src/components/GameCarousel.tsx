@@ -114,7 +114,6 @@ export function RouletteScreen({ gameId, startsAt, endsAt, serverNow, images }: 
         <div className="roulette-pointer" aria-hidden="true" />
       </div>
       <h1 className={done ? 'roulette-name landed' : 'roulette-name'}>{done ? game?.name : ' '}</h1>
-      {done && game && <p className="muted roulette-desc">{game.description}</p>}
     </main>
   );
 }

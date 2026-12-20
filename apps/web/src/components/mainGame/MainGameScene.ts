@@ -106,7 +106,7 @@ export class MainGameScene {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.domElement.style.cssText = 'display:block;width:100%;height:100%';
     container.appendChild(this.renderer.domElement);
-    this.scene.background = new Color('#0f2230');
+    this.scene.background = new Color('#2a1018');
     this.scene.add(this.kitchen.object);
 
     // Seat j is where the j-th player counting from the viewer sits; place 0 is the front.
@@ -169,12 +169,13 @@ export class MainGameScene {
   private fillCenterpiece() {
     const kinds: IngredientId[] = ['tomato', 'lemon', 'onion', 'carrot', 'garlic', 'potato', 'chili', 'egg', 'basil', 'cheese', 'tomato', 'lemon', 'carrot'];
     kinds.forEach((id, i) => {
-      const ring = i < 7 ? 0.55 : i < 12 ? 0.28 : 0;
-      const a = i * 2.4, y = i < 7 ? 0.28 : i < 12 ? 0.52 : 0.75;
+      // three rings of pieces that rest on the inside of the bowl (its floor rises .44 for each 1 of distance from the middle: see the profile in RoundTable), kept well inside the wall
+      const ring = i < 7 ? 0.42 : i < 12 ? 0.2 : 0;
+      const a = i * 2.4, y = (i < 7 ? 0 : i < 12 ? 0.2 : 0.4) + 0.1085 + 0.44 * ring + 0.03;
       const piece = this.factory.make(id);
-      piece.scale.setScalar(0.62);
+      piece.scale.setScalar(0.5);
       piece.position.set(Math.cos(a) * ring, TABLE_TOP + y, Math.sin(a) * ring);
-      piece.rotation.set(0, a * 1.7, (i % 3 - 1) * 0.3);
+      piece.rotation.set(0, a * 1.7, (i % 3 - 1) * 0.12);
       this.table.centerpiece.add(piece);
     });
   }
@@ -200,7 +201,7 @@ export class MainGameScene {
       for (let i = bowl.kinds.length; i < want.length; i++) {
         const spot = this.slot(p.id, i);
         const mesh = this.factory.make(want[i]);
-        mesh.scale.setScalar(0.62);
+        mesh.scale.setScalar(0.45);
         mesh.rotation.y = i * 1.7;
         this.scene.add(mesh);
         bowl.items.push({ mesh, at: first ? -10 : now(), ...spot, from: 3.2 });
@@ -336,7 +337,7 @@ export class MainGameScene {
       items.forEach((it, i) => {
         const a = (i / Math.max(1, items.length)) * Math.PI * 2 + spin;
         it.mesh.position.set(b.x + Math.cos(a) * radius, b.y + 0.4 + 1.5 * Math.sin(Math.PI * Math.min(1, swirl * 1.15)) + 0.2 * Math.sin(a * 3 + t * 8), b.z + Math.sin(a) * radius);
-        it.mesh.rotation.y = a * 2; it.mesh.scale.setScalar(0.62 * (1 + 0.15 * swirl));
+        it.mesh.rotation.y = a * 2; it.mesh.scale.setScalar(0.45 * (1 + 0.15 * swirl));
       });
     } else {
       bowlMesh.position.x = bowlMesh.position.z = 0;
@@ -403,11 +404,12 @@ export class MainGameScene {
     }
   }
 
-  /** Where item `i` of a player's bowl sits (a ring of four round the middle, then one on top). */
+  /** Where item `i` of a player's bowl sits (a ring of four round the middle, resting on the inside of the bowl, then the rest in a heap on top). */
   private slot(id: string, i: number) {
     const c = this.bowlPoint(id);
-    if (i < 4) { const a = (i / 4) * Math.PI * 2 + 0.6; return { x: c.x + Math.cos(a) * 0.3, y: BOWL_Y + 0.02, z: c.z + Math.sin(a) * 0.3 }; }
-    return { x: c.x, y: BOWL_Y + 0.38, z: c.z };
+    const ring = 0.17; // (the bowl's floor is at TABLE_TOP + .13 in the middle and rises .44 for each 1 of distance: see RoundTable)
+    if (i < 4) { const a = (i / 4) * Math.PI * 2 + 0.6; return { x: c.x + Math.cos(a) * ring, y: TABLE_TOP + 0.13 + 0.44 * ring + 0.02, z: c.z + Math.sin(a) * ring }; }
+    return { x: c.x, y: TABLE_TOP + 0.5, z: c.z };
   }
 
   private resize() {

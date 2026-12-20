@@ -31,13 +31,14 @@ type Match = ReturnType<typeof start>;
 /** One bot turn using the server's own state (tests may look at everything): play what is needed, else draw, else discard junk, then end the turn. */
 function botTurn(m: Match) {
   const me = m.active();
-  for (let i = 0; i < 6 && m.st().phase === 'turns' && m.active() === me && m.main().ap > 0; i++) {
+  for (let i = 0; i < 4 && m.st().phase === 'turns' && m.active() === me; i++) { // (draw, play and discard are once a turn each)
     const s = m.main();
     const recipe = getRecipe(s.recipes[me]);
     const have = new Set(s.bowls[me].map((c) => c.ingredient));
     const useful = s.hands[me].find((c) => (recipe.ingredients as readonly string[]).includes(c.ingredient) && !have.has(c.ingredient));
     const junk = s.hands[me].find((c) => !useful || c.id !== useful.id);
-    const move: MainGameAction = useful ? { type: 'play', cardId: useful.id } : s.hands[me].length < HAND_LIMIT && s.deck.length + s.discard.length > 0 ? draw : { type: 'discard', cardId: junk!.id };
+    const move: MainGameAction = useful ? { type: 'play', cardId: useful.id } : s.hands[me].length < HAND_LIMIT && s.deck.length + s.discard.length > 0 && !s.turn.drew ? draw : { type: 'discard', cardId: junk?.id ?? -1 };
+    if (move.type === 'discard' && (!junk || s.turn.discarded)) break;
     if (!m.rooms.mainAction(me, move).ok) break;
   }
   if (m.st().phase === 'turns' && m.active() === me) m.rooms.mainAction(me, end);
@@ -63,7 +64,7 @@ function botTurn(m: Match) {
   check('the main game exists only after the countdown', counting.mainState === null);
   const opening = rooms.finishCountdown(code, counting.countdownEndsAt!)!;
   check('the countdown leads to the opening, with the match made and everyone un-readied', opening.phase === 'opening' && opening.openingEndsAt !== null && opening.mainState !== null && opening.readyIds.length === 0);
-  check('...everyone has a hand and a different recipe', opening.mainState!.order.length === 2 && new Set(Object.values(opening.mainState!.recipes)).size === 2 && Object.values(opening.mainState!.hands).every((h) => h.length === 3));
+  check('...everyone has a hand and a recipe (which may be the same one)', opening.mainState!.order.length === 2 && Object.keys(opening.mainState!.recipes).length === 2 && Object.values(opening.mainState!.hands).every((h) => h.length === 3));
   check('nobody can act during the opening', errorOf(rooms.mainAction('A', draw)) === 'WRONG_PHASE');
   check('nobody can join during the opening', errorOf(rooms.join(code, player('late'))) === 'GAME_IN_PROGRESS');
   check('a stale opening timer does nothing', rooms.finishOpening(code, opening.openingEndsAt! + 1) === null && rooms.stateOf(code)!.phase === 'opening');
@@ -133,7 +134,7 @@ function botTurn(m: Match) {
   check('...never the server-side main state', !('mainState' in view) && !JSON.stringify(view).includes('"hands"'));
   const text = JSON.stringify(view);
   check('...and nothing of the others\' hands or recipes', m.main().hands[b].every((c) => !view.main!.you!.hand.some((h) => h.id === c.id)) && (m.main().recipes[b] === m.main().recipes[a] || !text.includes(m.main().recipes[b])) && view.main!.recipes === null);
-  check('the room state says whose turn it is and the scores are the (zero) VP', view.main!.activeId === m.active() && Object.values(view.scores).every((v) => v === 0) && Object.keys(view.scores).length === 3);
+  check('the room state says whose turn it is and the scores are the (still empty) tally of won games', view.main!.activeId === m.active() && Object.values(view.scores).every((v) => v === 0) && Object.keys(view.scores).length === 0);
   check('the mode and phase are in the state', view.mode === 'main' && view.phase === 'turns');
 }
 

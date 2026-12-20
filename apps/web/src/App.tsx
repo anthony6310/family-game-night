@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useRoom } from './room/RoomContext';
 import { RequirePlayer } from './auth/guards';
+import { KitchenBackdrop } from './components/kitchen/KitchenBackdrop';
 import { SoundButton } from './components/SoundButton';
 import { GuestPage } from './pages/GuestPage';
 import { LandingPage } from './pages/LandingPage';
@@ -16,6 +17,7 @@ export function App() {
   useEffect(() => { if (room && pathname !== '/room') navigate('/room', { replace: true }); }, [room, pathname, navigate]);
   return (
     <>
+      <KitchenBackdrop />
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route path="/guest" element={<GuestPage />} />

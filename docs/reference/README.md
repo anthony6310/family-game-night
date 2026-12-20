@@ -12,6 +12,7 @@ These are **living guides, not law**. Align with them when practical. When a fea
 | [room-and-lobby.md](room-and-lobby.md) | touching the room state machine, the server timers, the lobby, joining and leaving, reconnecting, or who a player is |
 | [3d-scenes-and-assets.md](3d-scenes-and-assets.md) | building or reusing three.js scenes, name tags, kitchen and character assets, camera fitting |
 | [main-game.md](main-game.md) | working on the main game (the hidden-recipe card game around the mini-games): rules, state and privacy, the numbers and the simulator |
+| [ui-guidelines.html](ui-guidelines.html) | styling any screen or panel: the palette, text, buttons, chips, panels, countdowns and cards, with the do and don't rules (open it in a browser; the live variables are at the top of `apps/web/src/styles.css`) |
 
 ## Where the older, longer documents are
 

@@ -118,7 +118,6 @@ export default function PirateScreen({ game, players, colors, selfId, serverNow,
           <div className="tug-track"><div className="tug-fill" style={{ width: `${share * 100}%`, background: TEAM_COLORS.yellow }} /><div className="tug-rest" style={{ background: TEAM_COLORS.purple }} /></div>
           <span className="tug-total" style={{ color: TEAM_COLORS.purple }}>{purple}</span>
         </div>
-        {isPlayer && started && !frozen && remainingMs > 0 && game.npcSeconds > 0 && (serverNow() - game.startsAt) / 1000 >= game.npcSeconds && (serverNow() - game.startsAt) / 1000 < game.npcSeconds + 5 && <p className="snow-hint" style={{ color: myTeam ? TEAM_COLORS[myTeam] : undefined }}>BROADSIDES! The ships are closing in: every hit on the enemy ship scores 2 points</p>}
       </div>
 
       {winnerMoment && result && <WinnerBanner result={result} players={players} />}

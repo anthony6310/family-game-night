@@ -1,8 +1,8 @@
 /**
  * The mini-game after every round of the main game (RoomManager only, no sockets):  npm run test:main-minigame -w @fgn/server
- * Round complete -> roulette -> pre-game step (teams, ready, auto-ready) -> countdown -> the game -> results with VP -> the next round of turns. And what leaving, ending and joining do meanwhile.
+ * Round complete -> roulette -> pre-game step (teams, ready, auto-ready) -> countdown -> the game -> results -> the winner's advantage (a roulette) -> the next round of turns. And what leaving, ending and joining do meanwhile.
  */
-import { VP_FREE_FOR_ALL, VP_TEAM_WIN, freeForAllVp, teamVp, type GameId, type MainGameAction, type Player } from '@fgn/shared';
+import { type GameId, type MainGameAction, type Player } from '@fgn/shared';
 import { RoomManager } from '../src/rooms';
 import { activePlayer } from '../src/mainGame/engine';
 
@@ -12,21 +12,6 @@ const player = (id: string): Player => ({ id, name: id, avatarUrl: null });
 const errorOf = (r: { ok: boolean; error?: string }) => (r.ok ? 'none' : r.error);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const end: MainGameAction = { type: 'endTurn' };
-
-// ---------- the payout rules ----------
-{
-  check('free for all: 1st 3, 2nd 2, 3rd 1 (the table says so)', VP_FREE_FOR_ALL.join() === '3,2,1' && VP_TEAM_WIN === 3);
-  const pay = freeForAllVp({ a: 10, b: 7, c: 3, d: 1 }, 'a');
-  check('free for all pays by place and nothing below third', pay.a === 3 && pay.b === 2 && pay.c === 1 && pay.d === undefined);
-  const tie = freeForAllVp({ a: 10, b: 10, c: 5, d: 4 }, 'a');
-  check('a tie shares the better place\'s value, and the next player is in third place', tie.a === 3 && tie.b === 3 && tie.c === 1 && tie.d === undefined);
-  const tie2 = freeForAllVp({ a: 10, b: 6, c: 6, d: 1 }, 'a');
-  check('a tie for second shares second place\'s value; there is no third place after it', tie2.a === 3 && tie2.b === 2 && tie2.c === 2 && tie2.d === undefined);
-  check('a draw (the game named no winner) pays nothing', Object.keys(freeForAllVp({ a: 4, b: 4 }, null)).length === 0);
-  check('players who scored nothing earn nothing', JSON.stringify(freeForAllVp({ a: 5, b: 0, c: 0 }, 'a')) === '{"a":3}');
-  check('the game\'s winner always gets first-place points, even if the table disagrees', freeForAllVp({ a: 1, b: 9 }, 'a').a === 3);
-  check('team games pay every member of the winning team', JSON.stringify(teamVp(['x', 'y'])) === '{"x":3,"y":3}' && Object.keys(teamVp([])).length === 0);
-}
 
 // ---------- helpers ----------
 type Room = ReturnType<typeof setup>;
@@ -86,12 +71,12 @@ const tap = async (r: Room, id: string, n: number) => { for (let i = 0; i < n; i
   check('the match is still there, waiting: its turn state is untouched', playing.mainState!.roundComplete && playing.mainState!.round === 1);
   await tap(r, 'P1', 3); await tap(r, 'P2', 1);
   const finished = r.rooms.finishRound(r.code, r.st().game!.endsAt)!.room;
-  check('the round ends: first place gets 3 VP, second 2, the player who never tapped nothing', finished.phase === 'finish' && finished.result!.winnerId === 'P1' && JSON.stringify(finished.result!.vp) === '{"P1":3,"P2":2}');
-  check('the VP are the room\'s scores right away', finished.scores.P1 === 3 && finished.scores.P2 === 2 && !finished.scores.P3 && finished.mainState!.vp.P1 === 3);
+  check('the round ends: P1 won it (the most taps)', finished.phase === 'finish' && finished.result!.winnerId === 'P1');
+  check('a won game is tallied in the room\'s scores right away (a win counts once, only for the winner)', finished.scores.P1 === 1 && !finished.scores.P2 && !finished.scores.P3);
   const results = r.rooms.finishFinish(r.code, r.st().finishEndsAt!)!;
   check('the results step follows, as before', results.phase === 'results' && results.resultsEndsAt !== null);
   const next = r.rooms.finishResults(r.code, results.resultsEndsAt!)!.room;
-  check('then the next round of turns, in the same order, round 2, the VP kept', next.phase === 'turns' && next.mainState!.round === 2 && next.mainState!.order.join() === s.mainState!.order.join() && next.mainState!.vp.P1 === 3 && next.mainState!.vp.P2 === 2 && next.mainState!.roundComplete === false);
+  check('then the next round of turns, round 2, the seating unchanged, and the winner plays first', next.phase === 'turns' && next.mainState!.round === 2 && next.mainState!.seating.join() === s.mainState!.seating.join() && next.mainState!.order[0] === 'P1' && activePlayer(next.mainState!) === 'P1' && next.mainState!.roundComplete === false);
   check('the game and the mini-game state are gone, the next pick starts fresh', next.game === null && next.result === null && next.settings.gameId === null && next.readyIds.length === 0 && next.roulette === null && next.mainState!.hands.P1.length >= 3);
   check('actions work again, and the player whose turn it is is the first in the order', activePlayer(next.mainState!) === next.mainState!.order[0] && r.rooms.mainAction(next.mainState!.order[0], { type: 'draw' }).ok);
   finishRound(r);
@@ -99,14 +84,14 @@ const tap = async (r: Room, id: string, n: number) => { for (let i = 0; i < n; i
   r.rooms.finishRoulette(r.code, r.st().roulette!.endsAt);
   intoGame(r); await tap(r, 'P2', 2); endGame(r);
   r.rooms.finishResults(r.code, r.st().resultsEndsAt!);
-  check('VP add up over rounds (P1 3, P2 2 + 3)', r.st().scores.P1 === 3 && r.st().scores.P2 === 5 && r.st().roundsPlayed === 2);
+  check('wins add up over rounds (P1 won one, P2 won one)', r.st().scores.P1 === 1 && r.st().scores.P2 === 1 && r.st().roundsPlayed === 2);
 }
 {
   // a draw pays nothing and is still a round; the host can skip the results
   const r = setup(2, 'tap-race', { resultsMs: 60_000 });
   finishRound(r); intoGame(r);
   const done = r.rooms.finishRound(r.code, r.st().game!.endsAt)!.room;
-  check('nobody tapped: a draw, no VP, still a round played', done.result!.winnerId === null && JSON.stringify(done.result!.vp) === '{}' && Object.values(done.scores).every((v) => v === 0) && done.roundsPlayed === 1);
+  check('nobody tapped: a draw, no wins, still a round played', done.result!.winnerId === null && Object.values(done.scores).every((v) => v === 0) && done.roundsPlayed === 1);
   r.rooms.finishFinish(r.code, r.st().finishEndsAt!);
   check('the host can skip the results: the next round starts', r.rooms.returnToLobby('P1').ok && r.st().phase === 'turns' && r.main().round === 2);
 }
@@ -138,7 +123,7 @@ const tap = async (r: Room, id: string, n: number) => { for (let i = 0; i < n; i
   for (let i = 0; i < 3; i++) { for (const id of members('yellow')) r.rooms.gameAction(id, { type: 'tap' }); await sleep(45); }
   const fin = r.rooms.finishRound(r.code, r.st().game!.endsAt)!.room;
   const winners = members('yellow');
-  check('every member of the winning team gets 3 VP and nobody else gets any', fin.result!.team!.winner === 'yellow' && winners.every((id) => fin.result!.vp![id] === 3 && fin.scores[id] === 3) && r.ids.filter((id) => !winners.includes(id)).every((id) => !fin.scores[id]));
+  check('every member of the winning team gets a win and nobody else gets any', fin.result!.team!.winner === 'yellow' && winners.every((id) => fin.scores[id] === 1) && r.ids.filter((id) => !winners.includes(id)).every((id) => !fin.scores[id]));
 }
 {
   const r = setup(3, 'roach-hunt');
@@ -148,6 +133,80 @@ const tap = async (r: Room, id: string, n: number) => { for (let i = 0; i < n; i
   check('...and then one player is the lone side', r.st().phase === 'playing' && Object.values(r.st().teams).filter((t) => t === 'purple').length === 1);
   endGame(r);
   check('after it the sides are shuffled again for the next team game and the match goes on', r.st().phase === 'results' || r.st().phase === 'turns');
+}
+
+// ---------- the advantage roulette ----------
+/** Runs `f` with Math.random pinned to `value` (the room picks the advantage with it): 0 = an extra draw, .7 = steal from a player, .9 = steal from anyone (with nothing played and nothing discarded). */
+const withRandom = <T,>(value: number, f: () => T): T => { const orig = Math.random; Math.random = () => value; try { return f(); } finally { Math.random = orig; } };
+/** A match where P2 wins the mini-game (taps) and the results are done: returns the room state right after them. */
+async function afterResults(n: number, value: number) {
+  const r = setup(n, 'tap-race', { advantageMs: 5000 });
+  finishRound(r); intoGame(r);
+  await tap(r, 'P2', 3); await tap(r, 'P1', 1);
+  endGame(r);
+  const results = r.st();
+  const after = withRandom(value, () => r.rooms.finishResults(r.code, results.resultsEndsAt!)!.room);
+  return { r, results, after };
+}
+{
+  // a STORED advantage: in the pool at once, the roulette, then the turns start with the winner
+  const { r, results, after } = await afterResults(3, 0);
+  const adv = after.advantage!;
+  check('with the roulette on, the results step comes first', results.phase === 'results' && results.advantage === null);
+  check('then the roulette: its phase shows the winner and the advantage, timed on the server clock', after.phase === 'advantage' && adv.stage === 'roulette' && adv.kind === 'extraDraw' && adv.winnerIds.join() === 'P2' && adv.endsAt === adv.startsAt + 5000 && after.mainState!.round === 1 && after.mainState!.roundComplete);
+  check('an extra draw is in the winner\'s pool already (and nobody else\'s)', after.mainState!.bonus.P2.draws === 1 && after.mainState!.bonus.P1.draws === 0 && after.mainState!.bonus.P3.draws === 0);
+  check('nobody can take a turn during the roulette', errorOf(r.rooms.mainAction(after.mainState!.order[0], { type: 'draw' })) !== 'none');
+  check('a stale timer does nothing', r.rooms.finishAdvantage(r.code, adv.endsAt + 1) === null && r.st().phase === 'advantage');
+  const turns = r.rooms.finishAdvantage(r.code, adv.endsAt)!;
+  check('when it ends the next round of turns starts WITH THE WINNER and the roulette is gone', turns.phase === 'turns' && turns.advantage === null && turns.mainState!.round === 2 && !turns.mainState!.roundComplete && activePlayer(turns.mainState!) === 'P2' && turns.mainState!.order[0] === 'P2');
+  check('the order is the same cycle, started at the winner', (() => { const seat = turns.mainState!.seating, i = seat.indexOf('P2'); return turns.mainState!.order.join() === [...seat.slice(i), ...seat.slice(0, i)].join(); })());
+  check('the extra draw is still in the pool for the turns', turns.mainState!.bonus.P2.draws === 1 && r.rooms.mainAction('P2', { type: 'draw' }).ok && r.rooms.mainAction('P2', { type: 'draw' }).ok && !r.rooms.mainAction('P2', { type: 'draw' }).ok && r.main().bonus.P2.draws === 0);
+}
+{
+  // an INSTANT advantage: after the roulette the winner performs it, then the turns start with them
+  const { r, after } = await afterResults(3, 0.7);
+  const adv = after.advantage!;
+  check('an instant advantage is not in any pool', adv.kind === 'stealChosen' && after.mainState!.bonus.P2.draws === 0 && after.mainState!.pending === null);
+  const use = r.rooms.finishAdvantage(r.code, adv.endsAt)!;
+  check('when the roulette ends the winner is asked to perform it: stage use, the advantage pending, a time limit', use.phase === 'advantage' && use.advantage!.stage === 'use' && use.advantage!.endsAt > Date.now() + 20_000 && use.mainState!.pending!.playerId === 'P2' && use.mainState!.pending!.advantage === 'stealChosen');
+  check('nobody else can perform it, nobody can take a turn, and a bad target is refused', errorOf(r.rooms.mainAction('P1', { type: 'useAdvantage', advantage: 'stealChosen', targetId: 'P2' })) === 'NO_ADVANTAGE' && errorOf(r.rooms.mainAction('P2', { type: 'draw' })) === 'ROUND_COMPLETE'
+    && errorOf(r.rooms.mainAction('P2', { type: 'useAdvantage', advantage: 'stealChosen', targetId: 'P2' })) === 'BAD_TARGET' && r.st().phase === 'advantage');
+  const handsBefore = r.main().hands.P2.length;
+  const done = r.rooms.mainAction('P2', { type: 'useAdvantage', advantage: 'stealChosen', targetId: 'P1' });
+  check('performing it: a card moves to the winner and the turns start at once, with the winner first', done.ok && r.st().phase === 'turns' && r.st().advantage === null && r.main().hands.P2.length === handsBefore + 1 && r.main().pending === null && activePlayer(r.main()) === 'P2' && r.main().round === 2);
+}
+{
+  // not performed in time: forfeited, the turns start with the winner anyway
+  const { r, after } = await afterResults(3, 0.7);
+  const use = r.rooms.finishAdvantage(r.code, after.advantage!.endsAt)!;
+  const timed = r.rooms.finishAdvantage(r.code, use.advantage!.endsAt)!;
+  check('if the winner never performs it the time limit forfeits it and the turns start with them', timed.phase === 'turns' && timed.mainState!.pending === null && activePlayer(timed.mainState!) === 'P2' && timed.mainState!.hands.P2.length === use.mainState!.hands.P2.length);
+}
+{
+  // "steal from anyone" needs no choice: it happens when the roulette ends
+  const { r, after } = await afterResults(3, 0.9);
+  check('steal from anyone is the pick for this roll', after.advantage!.kind === 'stealRandom');
+  const before = after.mainState!.hands.P2.length;
+  const turns = r.rooms.finishAdvantage(r.code, after.advantage!.endsAt)!;
+  check('...and it happens by itself when the roulette ends: a card is taken, the turns start with the winner', turns.phase === 'turns' && turns.mainState!.hands.P2.length === before + 1 && activePlayer(turns.mainState!) === 'P2');
+}
+{
+  // a draw gives no advantage and no roulette; a team game gives a stored one to every member of the winning team and the first of them plays first
+  const r = setup(2, 'tap-race', { advantageMs: 5000 });
+  finishRound(r); intoGame(r); endGame(r);
+  const draw = r.rooms.finishResults(r.code, r.st().resultsEndsAt!)!.room;
+  check('a draw: no roulette, straight on to the turns, the order unchanged', draw.phase === 'turns' && draw.advantage === null && draw.mainState!.order.join() === draw.mainState!.seating.join() && Object.values(draw.mainState!.bonus).every((b) => b.draws === 0 && b.discards === 0 && b.trades === 0));
+  const t = setup(4, 'tug-of-war', { advantageMs: 5000 });
+  finishRound(t); intoGame(t);
+  const yellow = t.ids.filter((id) => t.st().teams[id] === 'yellow');
+  for (let i = 0; i < 3; i++) { for (const id of yellow) t.rooms.gameAction(id, { type: 'tap' }); await sleep(45); }
+  endGame(t);
+  const got = withRandom(0.99, () => t.rooms.finishResults(t.code, t.st().resultsEndsAt!)!.room);
+  check('a team game: every member of the winning team gets a stored advantage (an extra draw, discard or trade)', got.phase === 'advantage' && got.advantage!.winnerIds.slice().sort().join() === yellow.slice().sort().join() && ['extraDraw', 'extraDiscard', 'trade'].includes(got.advantage!.kind) && yellow.every((id) => got.mainState!.bonus[id].draws + got.mainState!.bonus[id].discards + got.mainState!.bonus[id].trades === 1));
+  const turns = t.rooms.finishAdvantage(t.code, got.advantage!.endsAt)!;
+  check('...and the turns start with the first of the winners in the order', turns.phase === 'turns' && yellow.includes(activePlayer(turns.mainState!)!));
+  t.rooms.returnToLobby('P1');
+  check('the host can still end the match during the roulette', t.st().phase === 'lobby' && t.st().advantage === null);
 }
 
 // ---------- leaving, ending, joining ----------
@@ -168,7 +227,7 @@ const tap = async (r: Room, id: string, n: number) => { for (let i = 0; i < n; i
   r.rooms.leave('P3');
   check('a player leaving mid-game: the game goes on for the others', r.st().phase === 'playing' && r.st().players.length === 2);
   const fin = r.rooms.finishRound(r.code, r.st().game!.endsAt)!.room;
-  check('...and the winner still gets their VP', fin.result!.vp!.P1 === 3 && fin.scores.P3 === undefined);
+  check('...and the winner still gets their win', fin.result!.winnerId === 'P1' && fin.scores.P1 === 1 && fin.scores.P3 === undefined);
   r.rooms.finishFinish(r.code, r.st().finishEndsAt!);
   r.rooms.finishResults(r.code, r.st().resultsEndsAt!);
   check('...then the match goes on with the two of them', r.st().phase === 'turns' && r.main().round === 2 && r.main().order.length === 2);
@@ -180,7 +239,7 @@ const tap = async (r: Room, id: string, n: number) => { for (let i = 0; i < n; i
   check('two players, one leaves mid-game: the match ends', r.st().phase === 'lobby' && r.st().mainState === null && r.st().game === null);
 }
 {
-  // a team game that loses a whole team: the game is called off, no VP, the match carries on
+  // a team game that loses a whole team: the game is called off, no win or advantage, the match carries on
   const r = setup(3, 'tug-of-war');
   finishRound(r);
   const sizes = () => ['yellow', 'purple'].map((t) => r.ids.filter((id) => r.st().teams[id] === t));

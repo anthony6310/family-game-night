@@ -1,14 +1,14 @@
 import {
-  INGREDIENTS, MAIN_GAME_LOG_SIZE, RECIPES, SHOP_PRICES, TRADE_SECONDS, copiesOf, defaultRules, getRecipe,
-  type Card, type MainGameAction, type MainGameError, type MainGameLogEntry, type MainGameRules, type MainGameView, type RecipeId, type Standing, type TradeView,
+  ADVANTAGES, INGREDIENTS, isStoredAdvantage, MAIN_GAME_LOG_SIZE, MAX_PLAYERS, RECIPES, TRADE_SECONDS, copiesOf, defaultRules, getRecipe,
+  type AdvantageId, type Card, type MainGameAction, type MainGameError, type MainGameLogEntry, type MainGameRules, type MainGameView, type RecipeId, type Standing, type TradeView,
 } from '@fgn/shared';
 
 /**
  * THE MAIN GAME'S RULES (docs/reference/main-game.md). A pure module, like the mini-game engines: no timers, no sockets, no clock reads (the caller passes `now`), and the random source is
  * passed in so tests are exact. Every function returns a NEW state (the old one is never touched), so a state the room keeps and a view it sends can never alias.
  *
- * The idea: every player is secretly given a different recipe (5 ingredients). On your turn you have ACTION_POINTS_PER_TURN action points and spend one on each Draw, Play (an ingredient into
- * your bowl, which everyone can see) or Discard (onto the face-up pile). You can only Play an ingredient your recipe still needs (no decoys): a card you do not need is discarded or traded. You win the moment your bowl holds every ingredient of your recipe, and only by Playing the last one. When everyone has had
+ * The idea: every player is secretly given a different recipe (5 ingredients). On your turn you may Draw once, Play once (an ingredient into your bowl, which everyone can see) and Discard once
+ * (onto the face-up pile), in any order, each only if you are able to and none compulsory. Advantages won in mini-games: an extra draw / discard is added to your pool (`bonus`) and spent automatically on a second draw / discard in a turn (kept until used); the instant ones (steals, a card from the discard pile) are performed by the winner right after the roulette (`pending`, before the turns start). You can only Play an ingredient your recipe still needs (no decoys): a card you do not need is discarded or traded. You win the moment your bowl holds every ingredient of your recipe, and only by Playing the last one. When everyone has had
  * a turn the round is complete: the room runs a mini-game and then calls `startNextRound`.
  */
 
@@ -40,7 +40,7 @@ export function shuffle<T>(items: readonly T[], rng: Rng): T[] {
 export interface TradeState {
   initiator: string;
   partner: string;
-  offers: Record<string, { cardIds: number[]; vp: number }>;
+  offers: Record<string, { cardIds: number[] }>;
   accepted: string[];
   endsAt: number;
   turnLeftMs: number;
@@ -48,13 +48,15 @@ export interface TradeState {
 
 export interface MainGameState {
   rules: MainGameRules; // the numbers this match is played with (a copy of the defaults, unless the simulator changed them)
-  order: string[]; // turn order, fixed for the match (players who leave are taken out)
+  order: string[]; // turn order: the same cycle all match, but each round starts with the winner of the last mini-game (`startNextRound`); players who leave are taken out
+  seating: string[]; // where everyone sits, fixed for the match (the order of the first round); only the table picture uses it
   acted: string[]; // who has already had their turn this round
   round: number;
   roundComplete: boolean;
   activeIndex: number; // whose turn it is, an index into `order` (meaningless while the round is complete)
-  ap: number;
-  freePlays: number; // extra card plays bought this turn
+  turn: { drew: boolean; played: boolean; discarded: boolean }; // what the active player has done this turn
+  bonus: Record<string, { draws: number; discards: number; trades: number }>; // extra draws, discards and the right to trade, won in mini-games, kept until used
+  pending: { playerId: string; advantage: AdvantageId } | null; // an instant advantage its winner has still to perform (set between a mini-game and the next round of turns)
   trade: TradeState | null;
   turnEndsAt: number; // absolute server time (ms)
   deck: Card[]; // the top of the deck is the END of the array
@@ -62,7 +64,6 @@ export interface MainGameState {
   hands: Record<string, Card[]>;
   bowls: Record<string, Card[]>;
   recipes: Record<string, RecipeId>;
-  vp: Record<string, number>;
   winnerId: string | null;
   log: MainGameLogEntry[];
   logSeq: number;
@@ -74,24 +75,23 @@ export type Result = { state: MainGameState; error?: MainGameError };
 // ---------- making a match ----------
 
 /**
- * A fresh match: a shuffled deck (copiesOf each ingredient), a DIFFERENT random recipe for every player, a random turn order, and START_HAND cards each. At most as many players as there are
- * recipes (the room holds at most MAX_PLAYERS, which a test checks is not more). `rules` overrides some of the numbers (the simulator does; the room never does).
+ * A fresh match: a shuffled deck (copiesOf each ingredient), a random recipe for every player (two players may get the same one), a random turn order, and START_HAND cards each. At most MAX_PLAYERS players. `rules` overrides some of the numbers (the simulator does; the room never does).
  */
 export function createMainGame(playerIds: readonly string[], now: number, rng: Rng = Math.random, rules: Partial<MainGameRules> = {}): MainGameState {
   const r: MainGameRules = { ...defaultRules(), ...rules };
-  if (playerIds.length < 1 || playerIds.length > RECIPES.length) throw new Error(`The main game needs 1 to ${RECIPES.length} players`);
+  if (playerIds.length < 1 || playerIds.length > MAX_PLAYERS) throw new Error(`The main game needs 1 to ${MAX_PLAYERS} players`);
   if (new Set(playerIds).size !== playerIds.length) throw new Error('Player ids must be different');
   let nextId = 1;
   const cards: Card[] = [];
   for (const { id } of INGREDIENTS) for (let i = 0; i < copiesOf(id, r.extraCopies); i++) cards.push({ id: nextId++, ingredient: id });
   const deck = shuffle(cards, rng);
   const order = shuffle(playerIds, rng);
-  const recipeDeal = shuffle(RECIPES.map((r) => r.id), rng);
+  const recipeFor = () => RECIPES[Math.floor(rng() * RECIPES.length)].id; // (with replacement: players can share a recipe)
   const state: MainGameState = {
-    rules: r, order, acted: [], round: 1, roundComplete: false, activeIndex: 0, ap: r.actionPoints, freePlays: 0, trade: null, turnEndsAt: now + r.turnSeconds * 1000,
-    deck, discard: [], hands: {}, bowls: {}, recipes: {}, vp: {}, winnerId: null, log: [], logSeq: 0, reshuffles: 0,
+    rules: r, order, seating: [...order], acted: [], round: 1, roundComplete: false, activeIndex: 0, turn: { drew: false, played: false, discarded: false }, bonus: {}, pending: null, trade: null, turnEndsAt: now + r.turnSeconds * 1000,
+    deck, discard: [], hands: {}, bowls: {}, recipes: {}, winnerId: null, log: [], logSeq: 0, reshuffles: 0,
   };
-  order.forEach((id, i) => { state.recipes[id] = recipeDeal[i]; state.hands[id] = []; state.bowls[id] = []; state.vp[id] = 0; });
+  order.forEach((id) => { state.recipes[id] = recipeFor(); state.hands[id] = []; state.bowls[id] = []; state.bonus[id] = { draws: 0, discards: 0, trades: 0 }; });
   for (let n = 0; n < r.startHand; n++) for (const id of order) state.hands[id].push(state.deck.pop()!);
   return state;
 }
@@ -132,7 +132,7 @@ export function standings(state: MainGameState): Standing[] {
 
 // ---------- doing things ----------
 
-function note(s: MainGameState, playerId: string, kind: MainGameLogEntry['kind'], ingredient?: MainGameLogEntry['ingredient'], extra: Pick<MainGameLogEntry, 'item' | 'otherId'> = {}) {
+function note(s: MainGameState, playerId: string, kind: MainGameLogEntry['kind'], ingredient?: MainGameLogEntry['ingredient'], extra: Pick<MainGameLogEntry, 'advantage' | 'otherId'> = {}) {
   s.log.push({ seq: ++s.logSeq, playerId, kind, ...(ingredient ? { ingredient } : {}), ...extra });
   if (s.log.length > MAIN_GAME_LOG_SIZE) s.log.splice(0, s.log.length - MAIN_GAME_LOG_SIZE);
 }
@@ -140,10 +140,9 @@ function note(s: MainGameState, playerId: string, kind: MainGameLogEntry['kind']
 /** Starts the turn of the first player in the order who has not had one this round, or completes the round if there is none. */
 function startTurn(s: MainGameState, now: number) {
   const next = s.order.findIndex((id) => !s.acted.includes(id));
-  if (next === -1) { s.roundComplete = true; s.ap = 0; return; }
+  if (next === -1) { s.roundComplete = true; return; }
   s.activeIndex = next;
-  s.ap = s.rules.actionPoints;
-  s.freePlays = 0;
+  s.turn = { drew: false, played: false, discarded: false };
   s.trade = null;
   s.turnEndsAt = now + s.rules.turnSeconds * 1000;
 }
@@ -168,69 +167,124 @@ export function applyAction(state: MainGameState, playerId: string, action: Main
   const refuse = (error: MainGameError): Result => ({ state, error });
   if (state.winnerId !== null) return refuse('MATCH_OVER');
   if (!(playerId in state.hands)) return refuse('NOT_A_PLAYER');
-  if (state.roundComplete) return refuse('ROUND_COMPLETE');
   const type = (action as { type?: unknown } | null)?.type;
+  if (type === 'useAdvantage') return usePending(state, playerId, action as Extract<MainGameAction, { type: 'useAdvantage' }>, rng); // (between a mini-game and the next round: the round is complete then)
+  if (state.roundComplete) return refuse('ROUND_COMPLETE');
   if (type === 'tradeOffer' || type === 'tradeAccept' || type === 'tradeCancel') return applyTrade(state, playerId, action, now);
   if (activePlayer(state) !== playerId) return refuse('NOT_YOUR_TURN');
   if (state.trade) return refuse('TRADE_OPEN'); // (finish or cancel the trade first)
-  if (type === 'shop') return buyItem(state, playerId, action as Extract<MainGameAction, { type: 'shop' }>, rng);
   if (type === 'endTurn') { const s = structuredClone(state); note(s, playerId, 'pass'); endTurn(s, now); return { state: s }; }
-  const free = type === 'play' && state.freePlays > 0; // (a bought extra play costs no action point)
-  if (state.ap < 1 && !free) return refuse('NO_ACTION_POINTS');
   if (type === 'tradeOpen') return openTrade(state, playerId, action as Extract<MainGameAction, { type: 'tradeOpen' }>, now);
   if (type === 'draw') {
+    if (state.turn.drew && state.bonus[playerId].draws < 1) return refuse('ALREADY_DONE'); // (a second draw in a turn costs an extra draw from the pool)
     if (state.hands[playerId].length >= state.rules.handLimit) return refuse('HAND_FULL');
     if (!canDraw(state)) return refuse('NOTHING_TO_DRAW');
     const s = structuredClone(state);
     s.hands[playerId].push(takeCard(s, rng));
-    s.ap--;
+    if (s.turn.drew) s.bonus[playerId].draws--; else s.turn.drew = true;
     note(s, playerId, 'draw');
     return { state: s };
   }
   if (type === 'play' || type === 'discard') {
-    const cardId = (action as { cardId?: unknown }).cardId;
-    const at = typeof cardId === 'number' ? state.hands[playerId].findIndex((c) => c.id === cardId) : -1;
-    if (at === -1) return refuse('NO_SUCH_CARD');
-    if (type === 'play' && !stillNeeds(state, playerId, state.hands[playerId][at].ingredient)) return refuse('NOT_NEEDED');
-    const s = structuredClone(state);
-    const [card] = s.hands[playerId].splice(at, 1);
-    if (free) s.freePlays--; else s.ap--;
-    if (type === 'discard') { s.discard.push(card); note(s, playerId, 'discard', card.ingredient); return { state: s }; }
-    s.bowls[playerId].push(card);
-    note(s, playerId, 'play', card.ingredient);
-    if (matchedCount(s, playerId) === getRecipe(s.recipes[playerId]).ingredients.length) { s.winnerId = playerId; note(s, playerId, 'win'); }
-    return { state: s };
+    if (type === 'play' ? state.turn.played : state.turn.discarded && state.bonus[playerId].discards < 1) return refuse('ALREADY_DONE'); // (a second discard costs an extra discard from the pool)
+    return moveCard(state, playerId, type, action);
   }
   return refuse('BAD_ACTION');
 }
 
-// ---------- the shop ----------
-
-/** Buys a shop item with VP (the active player, free to open): +1 action, an extra card play, or a swap (give one card, get a random one from another player's hand; they cannot refuse). */
-function buyItem(state: MainGameState, playerId: string, a: Extract<MainGameAction, { type: 'shop' }>, rng: Rng): Result {
-  const refuse = (error: MainGameError): Result => ({ state, error });
-  if (!(a.item in SHOP_PRICES)) return refuse('BAD_ACTION');
-  const price = SHOP_PRICES[a.item];
-  if (state.vp[playerId] < price) return refuse('NOT_ENOUGH_VP');
+/** Plays (into the bowl) or discards a card from the hand: the turn's one play / discard, or for a second discard one extra discard from the pool (the caller has checked it is there). Winning happens here. */
+function moveCard(state: MainGameState, playerId: string, type: 'play' | 'discard', action: MainGameAction): Result {
+  const cardId = (action as { cardId?: unknown }).cardId;
+  const at = typeof cardId === 'number' ? state.hands[playerId].findIndex((c) => c.id === cardId) : -1;
+  if (at === -1) return { state, error: 'NO_SUCH_CARD' };
+  if (type === 'play' && !stillNeeds(state, playerId, state.hands[playerId][at].ingredient)) return { state, error: 'NOT_NEEDED' };
   const s = structuredClone(state);
-  if (a.item === 'swap') {
-    const target = a.targetId;
-    if (typeof target !== 'string' || target === playerId || !(target in s.hands) || s.hands[target].length === 0) return refuse('BAD_TARGET');
-    const at = typeof a.cardId === 'number' ? s.hands[playerId].findIndex((c) => c.id === a.cardId) : -1;
-    if (at === -1) return refuse('NO_SUCH_CARD');
-    const takeAt = Math.floor(rng() * s.hands[target].length);
-    const [mine] = s.hands[playerId].splice(at, 1);
-    const [theirs] = s.hands[target].splice(takeAt, 1);
-    s.hands[playerId].push(theirs);
-    s.hands[target].push(mine);
-    s.vp[playerId] -= price;
-    note(s, playerId, 'shop', undefined, { item: 'swap', otherId: target });
-    return { state: s };
-  }
-  s.vp[playerId] -= price;
-  if (a.item === 'extraAction') s.ap++; else s.freePlays++;
-  note(s, playerId, 'shop', undefined, { item: a.item });
+  const [card] = s.hands[playerId].splice(at, 1);
+  if (type === 'discard') { s.discard.push(card); if (s.turn.discarded) s.bonus[playerId].discards--; else s.turn.discarded = true; note(s, playerId, 'discard', card.ingredient); return { state: s }; }
+  s.bowls[playerId].push(card);
+  s.turn.played = true;
+  note(s, playerId, 'play', card.ingredient);
+  if (matchedCount(s, playerId) === getRecipe(s.recipes[playerId]).ingredients.length) { s.winnerId = playerId; note(s, playerId, 'win'); }
   return { state: s };
+}
+
+// ---------- advantages ----------
+
+/** Gives every player in `playerIds` a STORED advantage (an extra draw, discard or trade, added to their pool). Instant ones go through `setPending`. Players not in the match are ignored. */
+export function grantAdvantage(state: MainGameState, playerIds: readonly string[], advantage: AdvantageId): MainGameState {
+  if (!isStoredAdvantage(advantage)) return state;
+  const s = structuredClone(state);
+  for (const id of playerIds) if (id in s.bonus) { if (advantage === 'extraDraw') s.bonus[id].draws++; else if (advantage === 'extraDiscard') s.bonus[id].discards++; else s.bonus[id].trades++; }
+  return s;
+}
+
+/** Which advantages could the winner actually do right now (so the roulette never lands on one that cannot be done)? */
+export function feasibleAdvantages(state: MainGameState, playerId: string): AdvantageId[] {
+  const others = state.order.filter((id) => id !== playerId);
+  return ADVANTAGES.filter((a) => {
+    if (a === 'stealIngredient') return others.some((id) => state.bowls[id].length > 0);
+    if (a === 'stealChosen' || a === 'stealRandom') return others.some((id) => state.hands[id].length > 0);
+    if (a === 'fromDiscard') return state.discard.length > 0;
+    return true;
+  });
+}
+
+/** An instant advantage is now waiting for `playerId` to perform it (the room calls this right after the roulette). Refused (state unchanged) if it is a stored kind. */
+export function setPending(state: MainGameState, playerId: string, advantage: AdvantageId): MainGameState {
+  if (isStoredAdvantage(advantage) || !(playerId in state.hands)) return state;
+  return { ...state, pending: { playerId, advantage } };
+}
+
+/** The winner did not (or could not) perform it: it is forfeited. */
+export function skipPending(state: MainGameState): MainGameState {
+  return state.pending ? { ...state, pending: null } : state;
+}
+
+/**
+ * The winner performs their instant advantage (the turns have not started). The details: stealIngredient: `targetId` and the `ingredient` in their bowl; it goes to your hand. stealChosen: `targetId`, a random card from their hand.
+ * stealRandom: nothing (a random other player who has cards). fromDiscard: the `ingredient` you want from the discard pile (the newest copy). The hand limit is waived for it (you may hold one over it until you discard).
+ * Refused (the advantage stays pending) when it cannot be done.
+ */
+function usePending(state: MainGameState, playerId: string, a: Extract<MainGameAction, { type: 'useAdvantage' }>, rng: Rng): Result {
+  const refuse = (error: MainGameError): Result => ({ state, error });
+  if (!(ADVANTAGES as readonly string[]).includes(a.advantage)) return refuse('BAD_ACTION');
+  const p = state.pending;
+  if (!p || p.playerId !== playerId || p.advantage !== a.advantage) return refuse('NO_ADVANTAGE');
+  const s = structuredClone(state);
+  const done = () => { s.pending = null; return { state: s }; };
+  switch (a.advantage) {
+    case 'stealIngredient': {
+      const target = a.targetId;
+      if (typeof target !== 'string' || target === playerId || !(target in s.bowls)) return refuse('BAD_TARGET');
+      const at = s.bowls[target].findIndex((c) => c.ingredient === a.ingredient);
+      if (at === -1) return refuse('NO_SUCH_CARD');
+      const [card] = s.bowls[target].splice(at, 1);
+      s.hands[playerId].push(card);
+      note(s, playerId, 'advantage', card.ingredient, { advantage: 'stealIngredient', otherId: target });
+      return done();
+    }
+    case 'stealChosen':
+    case 'stealRandom': {
+      let target = a.targetId;
+      if (a.advantage === 'stealRandom') { const pool = s.order.filter((id) => id !== playerId && s.hands[id].length > 0); target = pool.length ? pool[Math.floor(rng() * pool.length)] : undefined; }
+      if (typeof target !== 'string' || target === playerId || !(target in s.hands) || s.hands[target].length === 0) return refuse('BAD_TARGET');
+      const [card] = s.hands[target].splice(Math.floor(rng() * s.hands[target].length), 1);
+      s.hands[playerId].push(card);
+      note(s, playerId, 'advantage', undefined, { advantage: a.advantage, otherId: target });
+      return done();
+    }
+    case 'fromDiscard': {
+      let at = -1;
+      for (let i = s.discard.length - 1; i >= 0; i--) if (s.discard[i].ingredient === a.ingredient) { at = i; break; }
+      if (at === -1) return refuse('NO_SUCH_CARD');
+      const [card] = s.discard.splice(at, 1);
+      s.hands[playerId].push(card);
+      note(s, playerId, 'advantage', card.ingredient, { advantage: 'fromDiscard' });
+      return done();
+    }
+    default:
+      return refuse('BAD_ACTION'); // (a stored advantage is never "used": it is spent automatically)
+  }
 }
 
 // ---------- the trade table ----------
@@ -244,10 +298,11 @@ function closeTrade(s: MainGameState, now: number) {
 
 function openTrade(state: MainGameState, playerId: string, a: Extract<MainGameAction, { type: 'tradeOpen' }>, now: number): Result {
   const partner = a.partnerId;
+  if (state.bonus[playerId].trades < 1) return { state, error: 'NO_ADVANTAGE' }; // (only a player who won a trade advantage can open a table)
   if (typeof partner !== 'string' || partner === playerId || !(partner in state.hands)) return { state, error: 'BAD_TARGET' };
   const s = structuredClone(state);
   s.trade = {
-    initiator: playerId, partner, offers: { [playerId]: { cardIds: [], vp: 0 }, [partner]: { cardIds: [], vp: 0 } }, accepted: [],
+    initiator: playerId, partner, offers: { [playerId]: { cardIds: [] }, [partner]: { cardIds: [] } }, accepted: [],
     endsAt: now + TRADE_SECONDS * 1000, turnLeftMs: Math.max(0, state.turnEndsAt - now),
   };
   s.turnEndsAt = s.trade.endsAt;
@@ -265,10 +320,8 @@ function applyTrade(state: MainGameState, playerId: string, action: MainGameActi
   if (action.type === 'tradeCancel') { note(s, playerId, 'tradeCancel', undefined, { otherId: playerId === trade.initiator ? trade.partner : trade.initiator }); closeTrade(s, now); return { state: s }; }
   if (action.type === 'tradeOffer') {
     const ids = Array.isArray(action.cardIds) ? action.cardIds : [];
-    const vp = action.vp;
     if (!ids.every((id) => typeof id === 'number' && s.hands[playerId].some((c) => c.id === id)) || new Set(ids).size !== ids.length) return refuse('NO_SUCH_CARD');
-    if (typeof vp !== 'number' || !Number.isInteger(vp) || vp < 0 || vp > s.vp[playerId]) return refuse('NOT_ENOUGH_VP');
-    trade.offers[playerId] = { cardIds: [...ids], vp };
+    trade.offers[playerId] = { cardIds: [...ids] };
     trade.accepted = []; // any change clears both accepts
     return { state: s };
   }
@@ -277,16 +330,14 @@ function applyTrade(state: MainGameState, playerId: string, action: MainGameActi
   if (trade.accepted.length < 2) return { state: s };
   const a = trade.initiator, b = trade.partner;
   const give = (who: string) => trade.offers[who];
-  if (give(a).cardIds.length + give(b).cardIds.length === 0 && give(a).vp + give(b).vp === 0) return refuse('EMPTY_TRADE');
+  if (give(a).cardIds.length + give(b).cardIds.length === 0) return refuse('EMPTY_TRADE');
   const limit = s.rules.handLimit;
   if (s.hands[a].length - give(a).cardIds.length + give(b).cardIds.length > limit) return refuse('HAND_FULL');
   if (s.hands[b].length - give(b).cardIds.length + give(a).cardIds.length > limit) return refuse('PARTNER_HAND_FULL');
   const take = (who: string) => { const out: Card[] = []; for (const id of give(who).cardIds) { const at = s.hands[who].findIndex((c) => c.id === id); out.push(...s.hands[who].splice(at, 1)); } return out; };
   const fromA = take(a), fromB = take(b);
   s.hands[a].push(...fromB); s.hands[b].push(...fromA);
-  s.vp[a] += give(b).vp - give(a).vp;
-  s.vp[b] += give(a).vp - give(b).vp;
-  s.ap--; // the completed trade costs the active player 1 action point
+  s.bonus[a].trades--; // (the trade advantage is used up by a completed trade, not by one that was called off)
   note(s, a, 'trade', undefined, { otherId: b });
   closeTrade(s, now);
   return { state: s };
@@ -296,7 +347,7 @@ function applyTrade(state: MainGameState, playerId: string, action: MainGameActi
 export const reduce = (state: MainGameState, playerId: string, action: MainGameAction, now: number, rng?: Rng): MainGameState => applyAction(state, playerId, action, now, rng).state;
 
 /**
- * The active player's turn ran out (`now` is at or past `turnEndsAt`): they draw a card if they still can (an action point, room in their hand, a card to draw) and the turn passes.
+ * The active player's turn ran out (`now` is at or past `turnEndsAt`): they draw a card if they still can (not drawn yet this turn, room in their hand, a card to draw) and the turn passes.
  * Called by the room's turn timer. Before the time is up nothing happens.
  */
 export function expireTurn(state: MainGameState, now: number, rng: Rng = Math.random): MainGameState {
@@ -304,7 +355,7 @@ export function expireTurn(state: MainGameState, now: number, rng: Rng = Math.ra
   if (who === null || now < state.turnEndsAt) return state;
   const s = structuredClone(state);
   if (s.trade) { note(s, who, 'tradeCancel', undefined, { otherId: s.trade.partner }); closeTrade(s, now); return s; } // (a trade table left open runs out: it cancels, the turn carries on)
-  if (s.ap >= 1 && s.hands[who].length < s.rules.handLimit && canDraw(s)) { s.hands[who].push(takeCard(s, rng)); s.ap--; }
+  if (!s.turn.drew && s.hands[who].length < s.rules.handLimit && canDraw(s)) s.hands[who].push(takeCard(s, rng));
   note(s, who, 'timeout');
   endTurn(s, now);
   return s;
@@ -326,21 +377,17 @@ export function restartTurnTimer(state: MainGameState, now: number): MainGameSta
   return { ...state, turnEndsAt: now + state.rules.turnSeconds * 1000 };
 }
 
-/** The mini-game is over: the next round starts, in the same turn order. Does nothing unless the round is complete. */
-export function startNextRound(state: MainGameState, now: number): MainGameState {
+/** The mini-game is over: the next round starts. The turn order carries on in the same cycle, but starts with `firstId` (the mini-game's winner) if given. Does nothing unless the round is complete. */
+export function startNextRound(state: MainGameState, now: number, firstId?: string): MainGameState {
   if (!state.roundComplete || state.winnerId !== null) return state;
   const s = structuredClone(state);
+  s.pending = null;
+  const at = firstId === undefined ? -1 : s.order.indexOf(firstId);
+  if (at > 0) s.order = [...s.order.slice(at), ...s.order.slice(0, at)]; // (the winner of the mini-game plays first, the others follow in the same cycle)
   s.round++;
   s.roundComplete = false;
   s.acted = [];
   startTurn(s, now);
-  return s;
-}
-
-/** Adds victory points (what a mini-game paid out). */
-export function addVp(state: MainGameState, awards: Record<string, number>): MainGameState {
-  const s = structuredClone(state);
-  for (const [id, points] of Object.entries(awards)) if (id in s.vp) s.vp[id] = Math.max(0, s.vp[id] + points);
   return s;
 }
 
@@ -355,8 +402,10 @@ export function removePlayer(state: MainGameState, playerId: string, now: number
   const wasActive = activePlayer(s) === playerId;
   const stillActive = wasActive ? null : activePlayer(s);
   s.discard.push(...s.hands[playerId], ...s.bowls[playerId]);
-  for (const table of [s.hands, s.bowls, s.recipes, s.vp] as Record<string, unknown>[]) delete table[playerId];
+  if (s.pending?.playerId === playerId) s.pending = null;
+  for (const table of [s.hands, s.bowls, s.recipes, s.bonus] as Record<string, unknown>[]) delete table[playerId];
   s.order = s.order.filter((id) => id !== playerId);
+  s.seating = s.seating.filter((id) => id !== playerId);
   s.acted = s.acted.filter((id) => id !== playerId);
   note(s, playerId, 'left');
   if (s.roundComplete) return s;
@@ -374,13 +423,13 @@ export function removePlayer(state: MainGameState, playerId: string, now: number
  */
 export function viewFor(state: MainGameState, playerId: string): MainGameView {
   const players: MainGameView['players'] = {};
-  for (const id of state.order) players[id] = { handCount: state.hands[id].length, bowl: state.bowls[id].map((c) => c.ingredient), vp: state.vp[id] };
+  for (const id of state.order) players[id] = { handCount: state.hands[id].length, bowl: state.bowls[id].map((c) => c.ingredient), advantages: state.bonus[id].draws + state.bonus[id].discards + state.bonus[id].trades };
   return {
     round: state.round,
-    order: [...state.order],
+    order: [...state.seating], // (the seating, which never changes: who is next is `activeId`)
     activeId: activePlayer(state),
-    ap: state.ap,
-    freePlays: state.freePlays,
+    turn: { ...state.turn },
+    pending: state.pending ? { ...state.pending } : null,
     trade: tradeView(state, playerId),
     turnEndsAt: state.turnEndsAt,
     roundComplete: state.roundComplete,
@@ -388,13 +437,13 @@ export function viewFor(state: MainGameState, playerId: string): MainGameView {
     deckCount: state.deck.length,
     discard: state.discard.map((c) => c.ingredient),
     players,
-    you: playerId in state.hands ? { hand: state.hands[playerId].map((c) => ({ ...c })), recipe: state.recipes[playerId] } : null,
+    you: playerId in state.hands ? { hand: state.hands[playerId].map((c) => ({ ...c })), recipe: state.recipes[playerId], bonus: { ...state.bonus[playerId] } } : null,
     recipes: state.winnerId !== null ? { ...state.recipes } : null,
     log: state.log.map((e) => ({ ...e })),
   };
 }
 
-/** The trade table as one player may see it: the two players see the cards on both sides; everyone else only the VP. */
+/** The trade table as one player may see it: the two players see the cards on both sides; everyone else only that it is open. */
 function tradeView(state: MainGameState, playerId: string): TradeView | null {
   const t = state.trade;
   if (!t) return null;
@@ -402,7 +451,6 @@ function tradeView(state: MainGameState, playerId: string): TradeView | null {
   const ids = [t.initiator, t.partner];
   return {
     initiatorId: t.initiator, partnerId: t.partner, endsAt: t.endsAt, accepted: [...t.accepted],
-    vp: Object.fromEntries(ids.map((id) => [id, t.offers[id].vp])),
     cards: involved ? Object.fromEntries(ids.map((id) => [id, t.offers[id].cardIds.map((cid) => ({ ...state.hands[id].find((c) => c.id === cid)! }))])) : null,
   };
 }

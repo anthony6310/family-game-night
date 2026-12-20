@@ -1,4 +1,3 @@
-import TapOverlay from './TapOverlay';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FLAKE_PICK_GAP_MS, type GameAction, type Player, type RoundResult, type SnowflakeMatchView } from '@fgn/shared';
 import { useLatest } from './useLatest';
@@ -91,7 +90,6 @@ export default function SnowflakeMatchScreen({ game, players, colors, selfId, se
     <div className="snow-screen flake-screen">
       <StartCountdown goAt={game.startsAt} serverNow={serverNow} />
       <div className="snow-canvas" ref={container} onPointerDown={onTap} onContextMenu={(e) => e.preventDefault()} />
-      {isPlayer && <TapOverlay label="Tap to match" active={started && !frozen && !over} roundKey={game.startsAt} />}
       <div className="snow-hud">
         <div className="snow-timer">{over ? 'Time!' : Math.ceil(remainingMs / 1000)}</div>
         <div key={flash.current.n} className={`flake-score ${flash.current.dir}`}>{score}</div>

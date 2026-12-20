@@ -37,16 +37,6 @@ export function buildDish(id: RecipeId): Dish {
       scatter(5, (i) => { const [x, z] = spot(i + 3, 8, 0.6); add(ball(0.13), '#3f9a3a', x, 0.2, z, [1.3, 0.25, 0.8], [0, i, 0]); });
       break;
     }
-    case 'lemon-cake': {
-      add(cyl(0.8, 0.3), '#f6d36b', 0, 0.15);
-      add(cyl(0.8, 0.05), '#fffaf0', 0, 0.2, 0, [1.04, 1, 1.04]);
-      add(cyl(0.78, 0.2), '#f6d36b', 0, 0.45);
-      add(cyl(0.82, 0.08), '#ffffff', 0, 0.6);
-      add(new TorusGeometry(0.22, 0.05, 6, 16).rotateX(Math.PI / 2), '#e8bd1e', 0, 0.66);
-      add(cyl(0.2, 0.06), '#ffe14a', 0, 0.66);
-      add(ball(0.12), '#58b34a', 0.55, 0.65, 0.1, [1.4, 0.3, 0.8]);
-      break;
-    }
     case 'chicken-soup': {
       bowl();
       add(cyl(0.8, 0.03), '#e9a93f', 0, 0.55);
@@ -63,33 +53,6 @@ export function buildDish(id: RecipeId): Dish {
       scatter(5, (i) => { const [x, z] = spot(i + 2, 7, 0.55); add(ball(0.09), '#4aa23e', x, 0.8 - Math.hypot(x, z) * 0.3, z); });
       add(new BoxGeometry(0.3, 0.1, 0.22), '#ffd84a', 0.15, 0.86, 0.15, [1, 1, 1], [0, 0.5, 0]);
       add(cyl(0.05, 0.4, 6), '#d8352a', -0.1, 0.88, 0.0, [1, 1, 1], [0, 0, 1.2]);
-      break;
-    }
-    case 'tomato-soup': {
-      bowl();
-      add(cyl(0.8, 0.03), '#d94a32', 0, 0.55);
-      add(new TorusGeometry(0.28, 0.05, 6, 16).rotateX(Math.PI / 2), '#fff5e6', 0, 0.58);
-      add(ball(0.1), '#fff5e6', 0, 0.58, 0, [1, 0.5, 1]);
-      add(ball(0.16), '#3f9a3a', 0.28, 0.62, 0.18, [1.4, 0.25, 0.9], [0, 0.6, 0]);
-      add(ball(0.12), '#3f9a3a', 0.4, 0.61, 0.0, [1.4, 0.25, 0.9], [0, -0.4, 0]);
-      break;
-    }
-    case 'cheesy-potato-bake': {
-      add(new BoxGeometry(1.7, 0.4, 1.3), '#8e5a37', 0, 0.2);
-      add(new BoxGeometry(1.5, 0.05, 1.1), '#f2b92a', 0, 0.42);
-      scatter(6, (i) => { const [x, z] = spot(i, 6, 0.5); add(ball(0.14), '#c9781c', x * 1.2, 0.45, z * 0.9, [1.3, 0.4, 1]); });
-      add(cyl(0.1, 0.08, 8), '#c39257', -0.6, 0.47, 0.4);
-      add(ball(0.08), '#d8352a', 0.5, 0.47, 0.3);
-      add(ball(0.08), '#d8352a', 0.3, 0.47, -0.4);
-      break;
-    }
-    case 'cheese-omelette': {
-      add(ball(0.9), '#ffd84a', 0, 0.12, 0, [1.05, 0.38, 0.62], [0, 0.3, 0]);
-      add(new BoxGeometry(1.3, 0.05, 0.12), '#f2a900', 0, 0.38, 0, [1, 1, 1], [0, 0.3, 0]);
-      add(ball(0.12), '#f2b92a', 0.5, 0.36, 0.12, [1.4, 0.4, 0.9]);
-      add(ball(0.08), '#d8352a', -0.3, 0.42, 0.1);
-      add(ball(0.08), '#d8352a', 0.1, 0.44, -0.05);
-      add(ball(0.1), '#4aa23e', -0.5, 0.4, -0.05, [1.4, 0.3, 0.8]);
       break;
     }
     case 'spicy-chicken-rice': {

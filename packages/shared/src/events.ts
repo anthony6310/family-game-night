@@ -2,7 +2,7 @@ import type { TerrainFeature } from './terrain';
 import type { SantaLobParams } from './santaThrow';
 import type { GameId } from './games';
 import type { CreatureKind, FishKind } from './config';
-import type { MainGameAction, MainGameError, MainGameView } from './mainGame/types';
+import type { AdvantageId, MainGameAction, MainGameError, MainGameView } from './mainGame/types';
 
 /**
  * The Socket.io contract between phones and server. Both sides import these types, so
@@ -50,11 +50,12 @@ export const RANDOM_GAME = 'random';
  * 'briefing'  (main game, between a round of turns and its mini-game) the mini-game was picked: its description, the teams if it is a team game, and everyone readies up (or the timer readies them)
  * 'opening'   (main game) the match is being set up: a short sequence before the first turn (a placeholder until MVP 6)
  * 'turns'     (main game) the players take their turns, one at a time (`RoomState.main`)
+ * 'advantage' (main game, after a mini-game's results) a roulette shows everyone which advantage the winner (or winners) won; an instant one is then performed by the winner ('use' stage); then the next round of turns starts, beginning with the winner
  * 'win' (main game) someone just completed their recipe: the win sequence (the winner's bowl swirls into the finished dish), on the server's clock
  * 'leaderboard' (main game) the match is over: everyone's recipe is revealed, sorted by how far they got; the host starts a new game or closes the room
  * 'session-over' the host ended the session (or the room emptied): the player with the most wins is crowned
  */
-export type RoomPhase = 'lobby' | 'countdown' | 'roulette' | 'teams' | 'starting' | 'playing' | 'finish' | 'results' | 'opening' | 'turns' | 'briefing' | 'win' | 'leaderboard' | 'session-over';
+export type RoomPhase = 'lobby' | 'countdown' | 'roulette' | 'teams' | 'starting' | 'playing' | 'finish' | 'results' | 'opening' | 'turns' | 'briefing' | 'advantage' | 'win' | 'leaderboard' | 'session-over';
 
 /** 'main': the main game (the real flow). 'arcade': the old flow (the host picks a mini-game, everyone readies up, it runs, back to the lobby), kept for the tests and for developing mini-games (server option `arcade`, env ARCADE=1). */
 export type RoomMode = 'main' | 'arcade';
@@ -486,8 +487,6 @@ export interface RoundResult {
   scores: Record<string, number>; // playerId -> that round's score (taps)
   /** Team games only (otherwise null): which team won (null = a draw), each team's total, and who was on each team. Every member of the winning team won (`winnerId` / `winner` stay null). */
   team: { winner: TeamId | null; totals: Record<TeamId, number>; members: Record<TeamId, string[]>; names: Record<TeamId, string> } | null;
-  /** The main game: the victory points this round paid, by player id (only those who earned any). Absent in the arcade flow. */
-  vp?: Record<string, number>;
 }
 
 /** Everything a phone needs to draw the lobby. The server sends a fresh copy on every change. */
@@ -497,6 +496,8 @@ export interface RoomState {
   main: MainGameView | null;
   /** Server clock when the opening sequence ends (the safety limit of the recipe step) and the first turn starts, or null. */
   openingEndsAt: number | null;
+  /** The advantage roulette (main game, phase 'advantage'): which advantage was won and by whom, and when it starts and ends spinning (server clock). Null otherwise. */
+  advantage: { kind: AdvantageId; winnerIds: string[]; stage: 'roulette' | 'use'; startsAt: number; endsAt: number } | null;
   /** The win sequence (main game): when it started and when the leaderboard takes over (server clock), or null. */
   winStartsAt: number | null;
   winEndsAt: number | null;

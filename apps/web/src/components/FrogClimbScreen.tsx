@@ -1,4 +1,3 @@
-import TapOverlay from './TapOverlay';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CLIMB_COOLDOWN_MS, POLE_TOP, bendStress, SWAP_COOLDOWN_MS, type FrogClimbView, type GameAction, type Player, type RoundResult } from '@fgn/shared';
 import { useLatest } from './useLatest';
@@ -108,7 +107,6 @@ export default function FrogClimbScreen({ game, players, colors, selfId, serverN
           ))}
         </ul>
       </div>
-      {isPlayer && <TapOverlay zones={['Tap to swap sides', 'Tap to climb']} active={started && !frozen && !over} roundKey={game.startsAt} />}
       {isPlayer && !frozen && (
         <>
           <div className={`frog-zone left${cooling ? ' cooling' : ''}`} onPointerDown={(e) => { e.preventDefault(); act('swap'); }} aria-label="Tap to swap sides">

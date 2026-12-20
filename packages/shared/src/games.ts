@@ -20,7 +20,7 @@ export interface GameInfo {
   teams?: boolean;
   /** A ONE-AGAINST-ALL team game: each round one random player is the lone team (Purple) and everyone else is the other team (Yellow). No team picker; the teams are drawn at the start of every round. Needs `teams: true`. */
   lone?: boolean;
-  /** What the two teams are called in this game, if not Team Yellow / Team Purple. */
+  /** What the two teams are called in this game, if not Team Pink / Team Mint. */
   teamNames?: { yellow: string; purple: string };
   /** ARCHIVED: the game stays in the code (its engine, screen, sounds and tests all still work) but is hidden: it is not in the picker or the carousel and the Random tile never lands on it. Remove the flag to bring it back. */
   archived?: boolean;

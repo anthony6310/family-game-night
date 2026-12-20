@@ -1,5 +1,5 @@
 import { WhaleActor } from './WhaleActor';
-import { GRAVITY, RAIL_Y, SEA_DRIFT, FAR_LANE, FOG_BANK_FROM, FOG_BANK_TO, NPC_KINDS, poolZ, PIRATE_SINK_SECONDS, PVP_CLOSE_SECONDS, WHALE_TUNING, breachEvents, npcPose, npcToWorld, whaleVisitAt, type NpcKind, type NpcShip, type PirateNpcView } from '@fgn/shared';
+import { GRAVITY, RAIL_Y, SEA_DRIFT, FAR_LANE, FOG_BANK_FROM, FOG_BANK_TO, NPC_KINDS, poolZ, PIRATE_SINK_SECONDS, PVP_CLOSE_SECONDS, WHALE_TUNING, breachEvents, npcPose, npcToWorld, whaleVisitAt, type NpcKind, type NpcShip, type PirateNpcView, TEAM_COLORS } from '@fgn/shared';
 import {
   AdditiveBlending, BoxGeometry, Color, DirectionalLight, DoubleSide, Fog, Group, HemisphereLight, MathUtils, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry,
   Quaternion, Scene, ShaderMaterial, CanvasTexture, SRGBColorSpace, LineSegments, BufferGeometry as BG, Raycaster, CircleGeometry, Float32BufferAttribute, LineBasicMaterial, SphereGeometry, Sprite, SpriteMaterial, Texture, Vector3, WebGLRenderer, BackSide, CylinderGeometry, Object3D,
@@ -27,7 +27,7 @@ export interface CrewStyle { name: string; color: string }
 const FOV_H = 72;
 const EYE_BEHIND = 0.4; // how far behind the barrel's pivot the player's eyes are (it was 2.9 at first): this far forward the back of the cannon falls behind the camera and is cropped
 const EYE_HEIGHT = 3.6; // how far above the deck the eyes are: high enough that the barrel sits low in the picture and does not hide the target
-const TEAM_COLOR: Record<TeamId, string> = { yellow: '#ffd23d', purple: '#8e44ad' };
+const TEAM_COLOR: Record<TeamId, string> = TEAM_COLORS; // (Team Pink and Team Mint: see packages/shared/src/teams.ts)
 const CAM_FOLLOW_YAW = 0.7; // the view turns this much of the way with the cannon (the barrel then moves across the view)
 const CAM_FOLLOW_PITCH = 0.45;
 const BALL_POOL = 24;

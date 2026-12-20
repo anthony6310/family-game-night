@@ -1,6 +1,6 @@
 /**
  * One round of the main game over real sockets, mini-game included:  npm run test:main-minigame-net -w @fgn/server
- * Turns -> roulette -> pre-game step -> countdown -> loading -> the game (Tap Race, forced) -> results with VP -> the next round of turns.
+ * Turns -> roulette -> pre-game step -> countdown -> loading -> the game (Tap Race, forced) -> results -> the next round of turns.
  */
 import type { AddressInfo } from 'node:net';
 import { io, type Socket } from 'socket.io-client';
@@ -52,9 +52,9 @@ try {
   await sleep(500); // (no phone reports loaded here, so the loading step waited for its limit; the game only listens once the loading page has lifted and GO has come)
   // only Ann taps
   for (let i = 0; i < 5; i++) { a.socket.emit('game:action', { type: 'tap' }); await sleep(60); }
-  check('the round ends on its timer and the winner gets 3 VP, in the result and in the scores', await until(a, (s) => s.phase === 'finish' && s.result?.vp?.[a.id] === 3) && a.latest!.scores[a.id] === 3 && !a.latest!.scores[b.id]);
+  check('the round ends on its timer and the winner gets a win, in the result and in the scores', await until(a, (s) => s.phase === 'finish' && s.result?.winnerId === a.id) && a.latest!.scores[a.id] === 1 && !a.latest!.scores[b.id]);
   check('the results follow, and then the next round of turns', await until(a, (s) => s.phase === 'results') && await until(b, (s) => s.phase === 'turns' && s.main!.round === 2));
-  check('the VP are kept: both players see everybody\'s VP in their main view', b.latest!.main!.players[a.id].vp === 3 && b.latest!.main!.players[b.id].vp === 0 && a.latest!.scores[a.id] === 3);
+  check('the winner is tallied, and plays first in the next round', a.latest!.scores[a.id] === 1 && b.latest!.main!.activeId === a.id);
   check('the phases went in the expected order', a.phases.join('>').includes('turns>roulette>briefing>countdown>starting>playing>finish>results>turns'));
   check('the hands survived the mini-game', a.latest!.main!.you!.hand.length >= 3);
 } finally {

@@ -85,7 +85,7 @@ export function LobbyHub({ room, selfId, serverNow, error, images, run, onLeave,
       {status && <p className="muted hub-status">{status}</p>}
       {error && <p className="error">{error}</p>}
 
-      <button className={amReady ? 'hub-ready' : 'primary hub-ready'} disabled={!hasGame} onClick={() => run(setReady(!amReady))}>
+      <button className={amReady ? 'hub-ready is-ready' : 'primary hub-ready'} disabled={!hasGame} onClick={() => run(setReady(!amReady))}>
         {amReady ? 'Not ready' : "I'm ready!"}
       </button>
 

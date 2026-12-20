@@ -41,7 +41,7 @@ Shared: `packages/shared/src/games.ts` (entry, alphabetical), `config.ts` (round
 | Kind | `games.ts` | Teams come from | Winner | Games |
 |---|---|---|---|---|
 | Free for all | nothing special | n/a | engine's `getWinner` (null = draw) | Closing the Gap, Fishing, Frog Climb, Penguin Lasso, Santa's Helpers, Snowflake Match, Tap Race, Zoo Adoption, Snowball (archived) |
-| Team (two teams, yellow and purple) | `teams: true` (+ optional `teamNames`) | random balanced at join, swappable only if the host allows (`settings.teamSwap`); players picked in the lobby `TeamPanel` | the room sums player scores per team (or `teamScores`); every member of the winning team gets the point; draw if equal | Broadside Battle, Tug of War |
+| Team (two teams: Team Pink and Team Mint, ids 'yellow' and 'purple') | `teams: true` (+ optional `teamNames`) | random balanced at join, swappable only if the host allows (`settings.teamSwap`); players picked in the lobby `TeamPanel` | the room sums player scores per team (or `teamScores`); every member of the winning team gets the point; draw if equal | Broadside Battle, Tug of War |
 | One against all (a team game variant) | `teams: true, lone: true` | the room draws one random lone player (purple) when the round is created, fairly rotating | as team | Roach Rumble |
 
 Team games are drawn in team colors (`TEAM_COLORS`); engines stay player-based and receive `teams` in `init`. Min players is 2 and the max is `MAX_PLAYERS` (8) for every game today.
@@ -85,7 +85,7 @@ Engine test (no sockets), net test (in-process server via `createGameServer` wit
 The pipeline above runs unchanged inside the main game, with these differences (details in `main-game.md`):
 - **Nobody picks the game.** After every round of turns the server picks one at random, any active mini-game that fits the player count, **team games included**; the existing roulette wheel shows which.
 - **A pre-game step (`briefing`) replaces the lobby's ready step and the host-run team step.** Everyone sees the game's description, teams are set there (balanced at random, players may change side, a team is never left empty; one-against-all games draw their side when the round is made), and everyone readies up (or a 60 s timer readies them). Then the same countdown, loading step and game. Screen: `components/MiniGameBriefing.tsx`.
-- **Points are VP.** Free for all: 3 / 2 / 1 by score (ties share the better place; nothing for a draw or a zero score); team games: 3 for every member of the winning team. `RoundResult.vp` carries it; the winner banner and results screen show it.
+- **A win is a tally and an advantage.** The winner (every member of a winning team) is tallied in `room.wins` and, after the results, gets a random advantage shown by the advantage roulette (see `main-game.md`). A draw gives nothing. There are no victory points.
 - **The game ends, then results, then the match's next round of turns** (not the lobby). If too few players remain, or a team is emptied, the game is simply called off.
 - A game needs nothing new for this: engines, screens, tiles and sounds are untouched. Tests of the mini-game flow itself still run in `arcade` mode.
 

@@ -5,8 +5,7 @@ import { TeamPanel } from './TeamPanel';
 import { PlayersStrip } from './lobby/PlayersStrip';
 
 /**
- * THE PRE-GAME STEP of the main game: a mini-game was picked (the roulette just landed on it) and everyone gets a moment before it starts. It shows the game (its picture, name and what it is about:
- * the game's own description), for a team game the two teams (a player may change side while each side keeps a member; a one-against-all game explains that the sides are drawn when the round
+ * THE PRE-GAME STEP of the main game: a mini-game was picked (the roulette just landed on it) and everyone gets a moment before it starts. It shows the game (its picture and name), for a team game the two teams (a player may change side while each side keeps a member; a one-against-all game explains that the sides are drawn when the round
  * starts), and everyone readies up. When all are ready the usual 3, 2, 1 runs (`countdown`) and then the loading page and the game. A player who never readies up is readied by the timer.
  */
 export function MiniGameBriefing({ room, selfId, serverNow, error, images, run, onLeave }: {
@@ -29,7 +28,6 @@ export function MiniGameBriefing({ room, selfId, serverNow, error, images, run, 
       <p className="muted">Round {room.main?.round} is over. Next, a mini-game!</p>
       <h1 className="room-title">{game?.name ?? 'A mini-game'}</h1>
       {image && <img className="briefing-art" src={image} alt="" draggable={false} />}
-      {game && <p className="briefing-text">{game.description}</p>}
 
       {game?.teams && !game.lone && (
         <TeamPanel hideTitle room={room} selfId={selfId} isHost={false} onPick={(team) => run(setTeam(team))} onSwap={() => undefined} />
@@ -42,7 +40,7 @@ export function MiniGameBriefing({ room, selfId, serverNow, error, images, run, 
         ? <Countdown endsAt={room.countdownEndsAt!} serverNow={serverNow} />
         : <p className="muted hub-status">{waitingOn > 0 ? `Waiting for ${waitingOn} ${waitingOn === 1 ? 'player' : 'players'} to ready up… (starting by itself in ${secondsLeft}s)` : ''}</p>}
       {error && <p className="error">{error}</p>}
-      <button className={amReady ? 'hub-ready' : 'primary hub-ready'} disabled={counting && amReady} onClick={() => run(setReady(!amReady))}>
+      <button className={amReady ? 'hub-ready is-ready' : 'primary hub-ready'} disabled={counting && amReady} onClick={() => run(setReady(!amReady))}>
         {amReady ? 'Not ready' : "I'm ready!"}
       </button>
       <nav className="hub-bar" aria-label="Menu">

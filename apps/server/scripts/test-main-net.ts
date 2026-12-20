@@ -38,17 +38,17 @@ const until = async (p: P, test: (s: RoomState) => boolean, ms = 5000) => { for 
 
 /** One scripted turn for the player whose turn it is, using only what THEIR socket was sent (like a real phone). */
 async function takeTurn(p: P) {
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 4; i++) { // (draw, play and discard are once a turn each)
     const m = p.latest?.main;
     if (!m || m.activeId !== p.id) return;
-    if (m.ap < 1) break;
     const recipe = getRecipe(m.you!.recipe);
     const have = new Set(m.players[p.id].bowl);
     const useful = m.you!.hand.find((c) => (recipe.ingredients as readonly string[]).includes(c.ingredient) && !have.has(c.ingredient));
-    const move: MainGameAction = useful ? { type: 'play', cardId: useful.id } : m.you!.hand.length < HAND_LIMIT && m.deckCount + m.discard.length > 0 ? { type: 'draw' } : { type: 'discard', cardId: m.you!.hand[0].id };
-    const before = JSON.stringify(m.you!.hand) + m.ap;
+    const move: MainGameAction = useful ? { type: 'play', cardId: useful.id } : m.you!.hand.length < HAND_LIMIT && m.deckCount + m.discard.length > 0 && !m.turn.drew ? { type: 'draw' } : { type: 'discard', cardId: m.you!.hand[0]?.id ?? -1 };
+    if (move.type === 'discard' && (m.turn.discarded || m.you!.hand.length === 0)) break;
+    const before = JSON.stringify(m.you!.hand);
     if (!(await act(p, move)).ok) break;
-    await until(p, (s) => JSON.stringify(s.main?.you?.hand) + s.main?.ap !== before || s.phase !== 'turns', 500);
+    await until(p, (s) => JSON.stringify(s.main?.you?.hand) !== before || s.phase !== 'turns', 500);
     if (p.latest?.phase !== 'turns') return;
   }
   if (p.latest?.main?.activeId === p.id) await act(p, { type: 'endTurn' });
@@ -77,7 +77,7 @@ try {
   const mains = (p: P) => p.states.map((s) => s.main).filter((m): m is NonNullable<typeof m> => m !== null);
   const recipeOf = (p: P) => p.latest!.main!.you!.recipe;
   check('every player is sent their own hand (3 cards) and recipe', ps.every((p) => p.latest!.main!.you!.hand.length === 3 && typeof recipeOf(p) === 'string'));
-  check('every player has a DIFFERENT recipe', new Set(ps.map(recipeOf)).size === 3);
+  check('every player has a recipe (two may share one)', ps.every((p) => !!recipeOf(p)));
   check('no socket was ever sent the server-side state or another player\'s hand', ps.every((p) => p.states.every((s) => !('mainState' in s)) && ps.filter((q) => q !== p).every((q) => !JSON.stringify(p.states).includes(JSON.stringify(q.latest!.main!.you!.hand)))));
   check('no socket was sent another player\'s recipe before the end', ps.every((p) => ps.filter((q) => q !== p && recipeOf(q) !== recipeOf(p)).every((q) => !JSON.stringify(mains(p)).includes(recipeOf(q)))));
   check('everyone sees the same turn order and whose turn it is', new Set(ps.map((p) => JSON.stringify([p.latest!.main!.order, p.latest!.main!.activeId]))).size === 1);
@@ -87,18 +87,11 @@ try {
   const active = ps.find((p) => p.id === activeId)!, idle = ps.find((p) => p.id !== activeId)!;
   check('acting out of turn is refused with a reason', errorOf(await act(idle, { type: 'draw' })) === 'NOT_YOUR_TURN');
   check('garbage is refused and does not crash anything', errorOf(await act(active, { type: 'nope' } as never)) === 'BAD_ACTION' && errorOf(await new Promise<Ack<null>>((r) => active.socket.emit('main:action', null as never, r))) === 'BAD_ACTION');
-  check('the active player draws, and everyone sees one more card in their hand', (await act(active, { type: 'draw' })).ok && await until(idle, (s) => s.main!.players[activeId].handCount === 4) && active.latest!.main!.you!.hand.length === 4 && active.latest!.main!.ap === 1);
+  check('the active player draws, and everyone sees one more card in their hand', (await act(active, { type: 'draw' })).ok && await until(idle, (s) => s.main!.players[activeId].handCount === 4) && active.latest!.main!.you!.hand.length === 4 && active.latest!.main!.turn.drew === true);
 
-  // ---- the shop and a trade over sockets ----
-  const third = ps.find((p) => p !== active && p !== idle)!;
-  check('the shop needs VP: with none the purchase is refused', errorOf(await act(active, { type: 'shop', item: 'extraAction' })) === 'NOT_ENOUGH_VP');
-  check('a trade opens for the two of them and everyone is told (with no cards for the third)', (await act(active, { type: 'tradeOpen', partnerId: idle.id })).ok && await until(third, (s) => s.main!.trade !== null) && third.latest!.main!.trade!.cards === null && idle.latest!.main!.trade!.cards !== null);
-  const give = active.latest!.main!.you!.hand[0], get = idle.latest!.main!.you!.hand[0];
-  check('both put a card on the table and both see both sides, the third sees none', (await act(active, { type: 'tradeOffer', cardIds: [give.id], vp: 0 })).ok && (await act(idle, { type: 'tradeOffer', cardIds: [get.id], vp: 0 })).ok
-    && await until(active, (s) => s.main!.trade!.cards![idle.id]?.length === 1) && idle.latest!.main!.trade!.cards![active.id].length === 1 && !JSON.stringify(third.latest!.main).includes(`"id":${give.id},"ingredient"`) && !JSON.stringify(third.states.map((s) => s.main?.trade)).includes('"ingredient"'));
-  check('the third player cannot accept or edit it', errorOf(await act(third, { type: 'tradeAccept' })) === 'NOT_IN_TRADE');
-  check('both accept: the cards change hands and the active player pays an action point', (await act(active, { type: 'tradeAccept' })).ok && (await act(idle, { type: 'tradeAccept' })).ok && await until(active, (s) => s.main!.trade === null)
-    && active.latest!.main!.you!.hand.some((c) => c.id === get.id) && idle.latest!.main!.you!.hand.some((c) => c.id === give.id) && active.latest!.main!.ap === 0);
+  // ---- advantages and a trade over sockets ----
+  check('an advantage you do not hold is refused, and a second draw in the same turn too', errorOf(await act(active, { type: 'useAdvantage', advantage: 'extraDraw' })) === 'NO_ADVANTAGE' && errorOf(await act(active, { type: 'draw' })) === 'ALREADY_DONE');
+  check('there is no trade without a trade advantage (the table cannot be opened, the other player is not asked)', errorOf(await act(active, { type: 'tradeOpen', partnerId: idle.id })) === 'NO_ADVANTAGE' && active.latest!.main!.trade === null);
   await act(active, { type: 'endTurn' });
   await until(idle, (s) => s.main!.activeId !== activeId);
 

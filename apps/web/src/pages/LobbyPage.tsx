@@ -1,3 +1,4 @@
+import { useHideBackdrop } from '../components/kitchen/KitchenBackdrop';
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { STARTING_MAX_MS, TEAM_COLORS, getGame, type GameId } from '@fgn/shared';
@@ -94,7 +95,8 @@ export function LobbyPage() {
   useGameTheme(room?.game?.gameId ?? null, (room?.phase === 'starting' || room?.phase === 'playing') && !!room.game);
 
   // THE MAIN GAME'S THEME: from the opening to the leaderboard, except while a mini-game's own theme plays (above) and the pre-game steps of a mini-game.
-  useMainGameTheme(!!room?.main && (room.phase === 'opening' || room.phase === 'turns' || room.phase === 'win' || room.phase === 'leaderboard'));
+  useHideBackdrop(!!room && (room.phase === 'starting' || room.phase === 'playing' || room.phase === 'finish' || (!!room.main && (room.phase === 'opening' || room.phase === 'turns' || room.phase === 'advantage' || room.phase === 'win' || room.phase === 'leaderboard'))));
+  useMainGameTheme(!!room?.main && (room.phase === 'opening' || room.phase === 'turns' || room.phase === 'advantage' || room.phase === 'win' || room.phase === 'leaderboard'));
 
   // THE LOADING STEP (GAME_RULES.md #8). The round's game is made when the 'starting' step begins, and this phone mounts it straight away, under the loading page: the real scene, built once.
   // When it is on screen and drawing smoothly (`waitUntilSettled`; at once if this page is hidden) the phone tells the server, which waits for every phone (and the minimum time) and then announces
@@ -199,7 +201,7 @@ export function LobbyPage() {
       revealAt={room.phase === 'playing' ? room.revealAt : null} serverNow={serverNow} onGone={() => setCurtainGone(roundId)} />}</>; // every game stages the shared winner moment inside its own screen (see GAME_RULES.md #2)
   }
   // The main game: the 3D table for the turns, then the win sequence and the leaderboard on the same table.
-  if (room.main && (room.phase === 'opening' || room.phase === 'turns' || room.phase === 'win' || room.phase === 'leaderboard')) {
+  if (room.main && (room.phase === 'opening' || room.phase === 'turns' || room.phase === 'advantage' || room.phase === 'win' || room.phase === 'leaderboard')) {
     return <Suspense fallback={<p className="center">Setting the table…</p>}><MainGameScreen room={room} main={room.main} selfId={selfId} serverNow={serverNow} error={error} run={run} onLeave={leave} onAck={ackRecipe} /></Suspense>;
   }
   // The main game's mini-game, before it starts: the pre-game step and its countdown (a countdown with a match running is always a mini-game's; the lobby's has no match yet).

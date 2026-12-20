@@ -1,4 +1,3 @@
-import TapOverlay from './TapOverlay';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TEAM_COLORS, TEAM_NAMES, type GameAction, type Player, type RoundResult, type TugOfWarView } from '@fgn/shared';
 import { useLatest } from './useLatest';
@@ -78,7 +77,6 @@ export default function TugOfWarScreen({ game, players, colors, selfId, serverNo
     <div className="snow-screen tug-screen">
       <StartCountdown goAt={game.startsAt} serverNow={serverNow} />
       <div className="snow-canvas" ref={container} onPointerDown={onTap} onContextMenu={(e) => e.preventDefault()} />
-      {isPlayer && <TapOverlay label="Tap to pull" active={started && !frozen && !over} roundKey={game.startsAt} />}
 
       <div className="snow-hud">
         <div className="snow-timer">{over ? 'Time!' : Math.ceil(remainingMs / 1000)}</div>

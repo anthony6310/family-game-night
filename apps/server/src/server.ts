@@ -10,7 +10,7 @@ import { registerSockets, type GameServer } from './sockets';
 /** Builds the HTTP + WebSocket server without starting it, so tests can run it on any port. */
 /** Durations can be shortened in tests. `onRound`/`onSession` are optional notifications of what was decided (nothing is saved anywhere; tests spy on them). */
 export function createGameServer(clientOrigins: string, options: {
-    countdownMs?: number; roundMs?: number; snowballMs?: number; finishMs?: number; resultsMs?: number; startingMs?: number; startingMaxMs?: number; introMs?: number; arcade?: boolean; openingMs?: number; miniGames?: boolean; briefingMs?: number; rouletteMs?: number; winMs?: number; forceRandom?: GameId | null;
+    countdownMs?: number; advantageMs?: number; roundMs?: number; snowballMs?: number; finishMs?: number; resultsMs?: number; startingMs?: number; startingMaxMs?: number; introMs?: number; arcade?: boolean; openingMs?: number; miniGames?: boolean; briefingMs?: number; rouletteMs?: number; winMs?: number; forceRandom?: GameId | null;
     onRound?: (round: RoundRecord) => void; onSession?: (session: SessionRecord) => void;
     reconnectGraceMs?: number;
   } = {}) {

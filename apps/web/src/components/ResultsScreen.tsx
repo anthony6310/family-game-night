@@ -1,4 +1,4 @@
-import { TEAM_COLORS, TEAM_IDS, TEAM_NAMES, getGame, type Player, type RoomState } from '@fgn/shared';
+import { TEAM_IDS, TEAM_INK, TEAM_NAMES, getGame, type Player, type RoomState } from '@fgn/shared';
 import { Avatar } from './Avatar';
 import { Icon } from './Icon';
 import { useRemainingMs } from './Countdown';
@@ -24,16 +24,16 @@ export function ResultsScreen({ room, selfId, error, serverNow, onSkip }: Props)
   const secondsLeft = Math.ceil(useRemainingMs(room.resultsEndsAt ?? 0, serverNow) / 1000);
 
   const team = result.team;
-  const vp = result.vp; // (the main game pays victory points by place; the old flow gives the winner one point)
-  const points = vp ? `+${Object.values(vp)[0] ?? 3} VP` : '+1 point';
-  const winnerPoints = vp && winner ? `+${vp[winner.id] ?? 3} VP` : '+1 point';
+  const mainGame = room.mode === 'main'; // (in the main game a win is tallied for the end of the match and earns an advantage; the old flow gives one point)
+  const points = mainGame ? '+1 win' : '+1 point';
+  const winnerPoints = points;
   return (
     <main className="page">
       {team ? (
         <>
           {team.winner ? (
             <>
-              <h1 style={{ color: TEAM_COLORS[team.winner] }}><Icon name="trophy" /> {team.names[team.winner]} wins!</h1>
+              <h1 style={{ color: TEAM_INK[team.winner] }}><Icon name="trophy" /> {team.names[team.winner]} wins!</h1>
               <p className="muted">{selfId && team.members[team.winner].includes(selfId) ? `That's your team! ${points} each` : `${points} for each member`}</p>
             </>
           ) : (
@@ -44,7 +44,7 @@ export function ResultsScreen({ room, selfId, error, serverNow, onSkip }: Props)
           )}
           <p className="team-totals">
             {TEAM_IDS.map((t) => (
-              <span key={t} style={{ color: TEAM_COLORS[t] }}>{team.names[t]}: <strong>{team.totals[t]}</strong></span>
+              <span key={t} style={{ color: TEAM_INK[t] }}>{team.names[t]}: <strong>{team.totals[t]}</strong></span>
             ))}
           </p>
         </>
@@ -67,13 +67,12 @@ export function ResultsScreen({ room, selfId, error, serverNow, onSkip }: Props)
             <Avatar url={byId.get(id)!.avatarUrl} name={byId.get(id)!.name} size={36} />
             <span className="player-name">{byId.get(id)!.name}{id === selfId && ' (you)'}</span>
             <span>{unit ? `${taps} ${unit}` : taps}</span>
-            {vp && <span className="muted">{vp[id] ? `+${vp[id]} VP` : ''}</span>}
-            <span className="badge wins" title={vp ? 'Victory points this match' : 'Rounds won this session'}><Icon name="trophy" /> {room.scores[id] ?? 0}{vp ? ' VP' : ''}</span>
+            <span className="badge wins" title={mainGame ? 'Mini-games won this match' : 'Rounds won this session'}><Icon name="trophy" /> {room.scores[id] ?? 0}</span>
           </li>
         ))}
       </ul>
 
-      <p className="muted">{vp ? 'Back to the kitchen' : 'Next up'} in {secondsLeft}…</p>
+      <p className="muted">{mainGame ? 'Back to the kitchen' : 'Next up'} in {secondsLeft}…</p>
       {room.hostId === selfId && <button className="link" onClick={onSkip}>Skip</button>}
       {error && <p className="error">{error}</p>}
     </main>

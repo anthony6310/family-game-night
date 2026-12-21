@@ -85,6 +85,7 @@ interface RoomContextValue {
   kick: (playerId: string) => Promise<string | null>;
   /** Host, on the leaderboard: start over in the same room. */
   newMatch: () => Promise<string | null>;
+  setNextGame: (gameId: GameId | null) => Promise<string | null>;
   /** Host, step 1: lock in how many rounds the session lasts (once per session). */
   endSession: () => Promise<string | null>;
   /** Host, step 2: pick the game. */
@@ -292,6 +293,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     ackRecipe: () => command((s, ack) => s.emit('main:ack-recipe', ack)),
     kick: (playerId) => command((s, ack) => s.emit('room:kick', playerId, ack)),
     newMatch: () => command((s, ack) => s.emit('main:new-game', ack)),
+    setNextGame: (gameId) => command((s, ack) => s.emit('main:set-next-game', gameId, ack)),
     setColor: (color) => command((s, ack) => s.emit('player:color', color, ack)),
     setProfile: (change) => command((s, ack) => s.emit('player:profile', change, ack)),
     setTeam: (team) => command((s, ack) => s.emit('player:team', team, ack)),

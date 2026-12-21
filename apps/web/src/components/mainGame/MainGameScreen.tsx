@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ADVANTAGE_INFO, HAND_LIMIT, WIN_DISH_AT, WIN_SWIRL_AT, getRecipe, ingredientName, type MainGameLogEntry, type MainGameView, type RoomState } from '@fgn/shared';
+import { ACTIVE_GAMES, ADVANTAGE_INFO, HAND_LIMIT, WIN_DISH_AT, WIN_SWIRL_AT, getRecipe, ingredientName, type MainGameLogEntry, type MainGameView, type RoomState } from '@fgn/shared';
 import { audio } from '../../audio/spatialAudio';
 import { cardDiscard, cardDraw, cardPlay, shopBuy, shopSwap, tradeAccept, tradeCancel, tradeDone, tradeOpen, turnTick, winDish, winSwirl, yourTurn } from '../../audio/mainGameSounds';
 import { CardHand } from './CardHand';
@@ -49,7 +49,7 @@ const describe = (e: MainGameLogEntry, who: string, other: string) =>
     : e.kind === 'pass' ? `${who} passed` : e.kind === 'timeout' ? `${who} ran out of time` : e.kind === 'left' ? `${who} left` : `${who} won!`;
 
 export default function MainGameScreen({ room, main, selfId, serverNow, error, run, onLeave, onAck }: Props) {
-  const { mainAction, kick, returnToLobby } = useRoom();
+  const { mainAction, kick, returnToLobby, setNextGame } = useRoom();
   const container = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<MainGameScene | null>(null);
   const plates = useRef(new Map<string, HTMLElement>());
@@ -292,6 +292,15 @@ export default function MainGameScreen({ room, main, selfId, serverNow, error, r
                         <li key={p.id}><span className="player-name">{p.name}</span><button className="link" onClick={() => setConfirm({ text: `Remove ${p.name} from the room?`, yes: () => void run(kick(p.id)) })}>Remove</button></li>
                       ))}
                     </ul>
+                  </section>
+                )}
+                {isHost && (
+                  <section aria-label="Next mini-game">
+                    <h3>Next mini-game</h3>
+                    <select value={room.nextGame ?? ''} onChange={(e) => void run(setNextGame(e.target.value === '' ? null : (e.target.value as NonNullable<RoomState['nextGame']>)))}>
+                      <option value="">Random</option>
+                      {ACTIVE_GAMES.filter((g) => room.players.length >= g.minPlayers && room.players.length <= g.maxPlayers).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+                    </select>
                   </section>
                 )}
                 {isHost && <button onClick={() => setConfirm({ text: 'End the match for everyone and go back to the lobby?', yes: () => void run(returnToLobby()) })}>End the match</button>}

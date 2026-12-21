@@ -497,6 +497,8 @@ export interface RoomState {
   /** Server clock when the opening sequence ends (the safety limit of the recipe step) and the first turn starts, or null. */
   openingEndsAt: number | null;
   /** The advantage roulette (main game, phase 'advantage'): which advantage was won and by whom, and when it starts and ends spinning (server clock). Null otherwise. */
+  /** Main game: the mini-game the host picked for the next round (null = a random one). Used once, then cleared. */
+  nextGame: GameId | null;
   advantage: { kind: AdvantageId; winnerIds: string[]; stage: 'roulette' | 'use'; startsAt: number; endsAt: number } | null;
   /** The win sequence (main game): when it started and when the leaderboard takes over (server clock), or null. */
   winStartsAt: number | null;
@@ -633,6 +635,8 @@ export interface ClientToServerEvents {
   /** Host only: remove another player from the room (in the lobby or in a match). They are told (`room:kicked`) and may join again while the room is in the lobby. */
   'room:kick': (playerId: string, ack?: (res: Ack<null>) => void) => void;
   /** Host only, on the leaderboard: start over in the same room (back to the lobby, the match forgotten). */
+  /** Host only, main game: choose the next mini-game (null = random again). Used for the next round only. */
+  'main:set-next-game': (gameId: GameId | null, ack?: (res: Ack<null>) => void) => void;
   'main:new-game': (ack?: (res: Ack<null>) => void) => void;
   /** The opening sequence: "Got it", I have seen my recipe. Only once the recipe step has started. When everyone has, the first turn starts. */
   'main:ack-recipe': (ack?: (res: Ack<null>) => void) => void;

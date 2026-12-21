@@ -57,6 +57,7 @@ interface Room {
   badGuesses: number[]; // when wrong passwords were tried on this room (to slow down guessing)
   countdownEndsAt: number | null;
   offline: Set<string>; // players whose connection dropped: their seat is held (the server's timer removes them if they do not come back)
+  nextGame: GameId | null; // main game: the mini-game the host chose for the next round (used once)
   roulette: { gameId: GameId; startsAt: number; endsAt: number } | null; // the Random tile's roulette step: the chosen game and when the spin ends
   teamCountdownEndsAt: number | null; // the team step: the host pressed Start and the countdown is running (they can cancel it)
   startingEndsAt: number | null; // when the MINIMUM time of the 'starting' (flash + loading) step is over (null once it has passed)
@@ -186,6 +187,7 @@ export class RoomManager {
       phase: 'lobby',
       countdownEndsAt: null,
       offline: new Set(),
+      nextGame: null,
       roulette: null,
       teamCountdownEndsAt: null,
       startingEndsAt: null,
@@ -903,7 +905,9 @@ export class RoomManager {
    */
   private beginMiniGame(room: Room) {
     const pool = this.randomPool(room, true);
-    const picked = pool[Math.floor(Math.random() * pool.length)].id as GameId;
+    const chosen = room.nextGame && pool.some((g) => g.id === room.nextGame) ? room.nextGame : null; // (the host's pick, if it still fits the players)
+    room.nextGame = null;
+    const picked = chosen ?? (pool[Math.floor(Math.random() * pool.length)].id as GameId);
     room.settings = { ...room.settings, gameId: picked };
     room.ready.clear();
     if (this.rouletteMs > 0) {
@@ -1012,9 +1016,21 @@ export class RoomManager {
   private endMatch(room: Room) {
     room.wins = {};
     room.roundsPlayed = 0;
+    room.nextGame = null;
     room.main = null; // (so that the round below is not just "skipped": the match is gone)
     this.toLobby(room);
     this.reconcile(room);
+  }
+
+  /** Host only, in the main game: choose the next mini-game (null = random). It must be an active game that fits the number of players. */
+  setNextGame(playerId: string, gameId: unknown): Result {
+    const room = this.roomFor(playerId);
+    if (!room) return fail('NOT_IN_ROOM');
+    if (room.hostId !== playerId) return fail('NOT_HOST');
+    if (!room.main) return fail('WRONG_PHASE');
+    if (gameId !== null && !this.randomPool(room, true).some((g) => g.id === gameId)) return fail('INVALID_SETTING');
+    room.nextGame = (gameId as GameId | null);
+    return ok(room);
   }
 
   /** Host only, on the leaderboard: a new game (back to the lobby, the match forgotten). */
@@ -1263,6 +1279,7 @@ function toState(room: Room): ServerRoomState {
     players: [...room.players.values()],
     colors: Object.fromEntries(room.colors),
     offlineIds: [...room.offline],
+    nextGame: room.nextGame,
     roulette: room.roulette,
     teamCountdownEndsAt: room.teamCountdownEndsAt,
     startingEndsAt: room.startingEndsAt,

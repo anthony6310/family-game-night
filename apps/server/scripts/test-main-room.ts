@@ -267,6 +267,19 @@ function botTurn(m: Match) {
   void loser;
 }
 
+// ---------- the host picks the next mini-game ----------
+{
+  const m = start(3, { miniGames: true, rouletteMs: 1000, briefingMs: 1000 });
+  const [host, other] = m.ids;
+  check('only the host can pick the next mini-game', errorOf(m.rooms.setNextGame(other, 'tap-race')) === 'NOT_HOST');
+  check('an unknown game is refused', errorOf(m.rooms.setNextGame(host, 'nope')) === 'INVALID_SETTING');
+  check('the host picks one and everyone sees it', m.rooms.setNextGame(host, 'tap-race').ok && m.st().nextGame === 'tap-race');
+  check('...and can go back to random', m.rooms.setNextGame(host, null).ok && m.st().nextGame === null);
+  m.rooms.setNextGame(host, 'tap-race');
+  for (let i = 0; i < 40 && m.st().phase === 'turns'; i++) botTurn(m);
+  check('the round-end mini-game is the picked one, and the pick is used up', m.st().phase === 'roulette' && m.st().roulette?.gameId === 'tap-race' && m.st().nextGame === null);
+}
+
 // ---------- the arcade flow still has the old rules ----------
 {
   const rooms = new RoomManager({ arcade: true, countdownMs: 0 });
